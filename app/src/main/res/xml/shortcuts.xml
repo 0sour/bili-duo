@@ -1,6 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
+        android:shortcutId="single_top"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_single_top"
+        android:shortcutShortLabel="@string/shortcut_single_top"
+        android:shortcutLongLabel="@string/shortcut_single_top_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="cn.xfangfang.biliduo"
+            android:targetClass="cn.xfangfang.biliduo.MainActivity">
+            <extra
+                android:name="single_screen_control"
+                android:value="top" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="single_bottom"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_single_bottom"
+        android:shortcutShortLabel="@string/shortcut_single_bottom"
+        android:shortcutLongLabel="@string/shortcut_single_bottom_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="cn.xfangfang.biliduo"
+            android:targetClass="cn.xfangfang.biliduo.MainActivity">
+            <extra
+                android:name="single_screen_control"
+                android:value="bottom" />
+        </intent>
+    </shortcut>
+
+    <shortcut
         android:shortcutId="display_bottom_control"
         android:enabled="true"
         android:icon="@drawable/ic_shortcut_bottom_control"

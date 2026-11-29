@@ -15,6 +15,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -73,6 +75,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -122,6 +125,7 @@ import cn.xfangfang.biliduo.ui.common.rememberDuoChoiceController
 import cn.xfangfang.biliduo.ui.common.DuoVipBadge
 import cn.xfangfang.biliduo.ui.common.DuoZoomableImage
 import cn.xfangfang.biliduo.ui.common.rememberImageZoomState
+import cn.xfangfang.biliduo.ui.top.PlayerVideoLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -131,6 +135,7 @@ import cn.xfangfang.biliduo.BuildConfig
 import cn.xfangfang.biliduo.data.api.BilibiliApi
 import cn.xfangfang.biliduo.data.local.GamepadStyleStore
 import cn.xfangfang.biliduo.data.local.VideoPreferenceManager
+import cn.xfangfang.biliduo.data.local.videoSpeedLabel
 import cn.xfangfang.biliduo.data.download.DownloadManager
 import cn.xfangfang.biliduo.data.local.AppSettings
 import cn.xfangfang.biliduo.data.model.CommentItem
@@ -152,17 +157,36 @@ import cn.xfangfang.biliduo.ui.duo.duoTextFieldNavigation
 import cn.xfangfang.biliduo.ui.duo.rememberDuoTextFieldState
 import cn.xfangfang.biliduo.ui.duo.restoreDuoFocus
 import cn.xfangfang.biliduo.ui.duo.restoreDuoFocusNow
+import cn.xfangfang.biliduo.ui.duo.readWindowBrightness
 import cn.xfangfang.biliduo.util.fixPic
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val DuoBg: Color @Composable get() = DuoTheme.colors.bg
-private val DuoSurface: Color @Composable get() = DuoTheme.colors.surface1
-private val DuoSurfaceHigh: Color @Composable get() = DuoTheme.colors.surface3
-private val DuoPink: Color @Composable get() = DuoTheme.colors.pinkInk
-private val DuoTextPrimary: Color @Composable get() = DuoTheme.colors.text
-private val DuoTextSecondary: Color @Composable get() = DuoTheme.colors.secondary
-private val DuoTextTertiary: Color @Composable get() = DuoTheme.colors.tertiary
+private val LocalHudOverlay = staticCompositionLocalOf { false }
+
+/**
+ * Fullscreen single-screen overlays reuse the translucent HUD palette instead
+ * of the normal dark surface theme. Defaults to false, so dual-screen and the
+ * split layout keep the existing look.
+ */
+private val DuoBg: Color @Composable get() =
+    if (LocalHudOverlay.current) Color.Black else DuoTheme.colors.bg
+private val DuoSurface: Color @Composable get() =
+    if (LocalHudOverlay.current) Color.Black.copy(alpha = 0.90f)
+    else DuoTheme.colors.surface1
+private val DuoSurfaceHigh: Color @Composable get() =
+    if (LocalHudOverlay.current) Color.White.copy(alpha = 0.12f)
+    else DuoTheme.colors.surface3
+private val DuoPink: Color @Composable get() =
+    if (LocalHudOverlay.current) Color(0xFFFF8FB1) else DuoTheme.colors.pinkInk
+private val DuoTextPrimary: Color @Composable get() =
+    if (LocalHudOverlay.current) Color.White else DuoTheme.colors.text
+private val DuoTextSecondary: Color @Composable get() =
+    if (LocalHudOverlay.current) Color.White.copy(alpha = 0.70f)
+    else DuoTheme.colors.secondary
+private val DuoTextTertiary: Color @Composable get() =
+    if (LocalHudOverlay.current) Color.White.copy(alpha = 0.50f)
+    else DuoTheme.colors.tertiary
 private val DuoDivider: Color @Composable get() = DuoTheme.colors.outline
 
 private val speedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -170,15 +194,10 @@ private val speedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 /**
  * Bottom-screen player console. Owns no ExoPlayer: all transport commands go to
  * [PlayerController], all metadata comes from the Activity-scoped [PlayerViewModel].
+ *
+ * In single-screen mode the same console is used, but the left column embeds
+ * the video and the intro content, and the right pane drops the intro tab.
  */
-// Right-pane tab order. Keep these in sync with the tab row and the
-// lazy-load effects below.
-private const val TAB_INTRO = 0
-private const val TAB_COMMENTS = 1
-private const val TAB_PARTS = 2
-private const val TAB_RELATED = 3
-private const val TAB_SEASON = 4
-
 @Composable
 fun PlayerConsoleScreen(
     bvid: String,
@@ -186,6 +205,7 @@ fun PlayerConsoleScreen(
     vm: PlayerViewModel,
     session: DuoSessionViewModel,
     onBack: () -> Unit,
+    singleScreen: Boolean = false,
     startCid: Long? = null,
     source: PlaybackSource = PlaybackSource.ONLINE,
     pgcSeasonId: Long? = null,
@@ -206,7 +226,31 @@ fun PlayerConsoleScreen(
         )
     }
 
-    var selectedTab by remember { mutableIntStateOf(TAB_INTRO) }
+    var selectedTab by remember { mutableIntStateOf(defaultPlayerTab(singleScreen)) }
+    var singleMenuOpen by remember { mutableStateOf(false) }
+    var singleMenuTab by remember { mutableIntStateOf(0) }
+    var singleFullscreen by remember { mutableStateOf(false) }
+    // Single-screen menu shortcuts can open the playback settings sheet at a
+    // specific tab (audio / sleep). Consumed when the overlay composes.
+    var pendingSettingsSection by remember { mutableIntStateOf(-1) }
+    val singleMenuChoice = rememberDuoChoiceController()
+    // Gesture brightness belongs to the window that hosts the app (top Activity
+    // or, later, the bottom Presentation), not always the default display.
+    val hostWindow = cn.xfangfang.biliduo.ui.duo.LocalDuoHostWindow.current
+    var gestureBrightness by remember {
+        androidx.compose.runtime.mutableFloatStateOf(
+            readWindowBrightness(hostWindow, context)
+        )
+    }
+    var speedBeforeBoost by remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    androidx.compose.runtime.DisposableEffect(hostWindow) {
+        val original = hostWindow?.attributes?.screenBrightness ?: -1f
+        onDispose {
+            hostWindow?.let { window ->
+                window.attributes = window.attributes.apply { screenBrightness = original }
+            }
+        }
+    }
     var seekDrag by remember { mutableStateOf<Float?>(null) }
     val playFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
@@ -217,7 +261,6 @@ fun PlayerConsoleScreen(
         ui.videoInfo?.ugcSeason.episodeItems()
     }
     val hasSeason = seasonEpisodes.isNotEmpty()
-    val tabCount = if (hasSeason) 5 else 4
     val nextPageFocus = remember { FocusRequester() }
     val qualityFocus = remember { FocusRequester() }
     val speedFocus = remember { FocusRequester() }
@@ -526,7 +569,16 @@ fun PlayerConsoleScreen(
         onBack()
     }
 
-    BackHandler { leave() }
+    BackHandler {
+        when {
+            !singleScreen -> leave()
+            overlay != null || DuoImeState.shown -> session.handleBackKey()
+            singleMenuChoice.request != null -> dismissDuoChoice(singleMenuChoice, scope)
+            singleMenuOpen -> singleMenuOpen = false
+            singleFullscreen -> singleFullscreen = false
+            else -> session.handleBackKey()
+        }
+    }
 
     LaunchedEffect(Unit) {
         session.onPlayerEntered()
@@ -1138,26 +1190,30 @@ fun PlayerConsoleScreen(
     }
 
     /**
-     * Switching from the related/season list to the intro tab removes the
+     * Switching from the related/season list to another tab removes the
      * focused node. Without a focused row the root key handler stops seeing
-     * L1/R1, so put the ring on the intro tab once the new layout is in place.
+     * L1/R1, so put the ring on the first visible tab once the layout settles.
      */
     fun restoreTabFocusSoon() {
         scope.launch {
             delay(150L)
-            runCatching { tabFocus[TAB_INTRO].requestFocus() }
+            val target = if (singleScreen) TAB_COMMENTS else TAB_INTRO
+            runCatching { tabFocus[target].requestFocus() }
         }
     }
 
     fun playRelated(item: UserVideoItem) {
         controller.reportNow()
-        selectedTab = TAB_INTRO
+        // Single-screen keeps the current tab (comments by default): the intro
+        // content is always visible under the video, so jumping away from the
+        // list the user is browsing is unnecessary.
+        if (!singleScreen) selectedTab = TAB_INTRO
         vm.load(item.bvid)
-        restoreTabFocusSoon()
+        if (!singleScreen) restoreTabFocusSoon()
     }
 
     fun cycleTab(step: Int) {
-        val next = (selectedTab + step + tabCount) % tabCount
+        val next = cyclePlayerTab(selectedTab, step, singleScreen, hasSeason)
         selectedTab = next
         scope.launch {
             delay(80L)
@@ -1166,7 +1222,9 @@ fun PlayerConsoleScreen(
     }
 
     LaunchedEffect(ui.videoInfo?.bvid, hasSeason) {
-        if (!hasSeason && selectedTab == TAB_SEASON) selectedTab = TAB_INTRO
+        if (!hasSeason && selectedTab == TAB_SEASON) {
+            selectedTab = if (singleScreen) TAB_COMMENTS else TAB_INTRO
+        }
     }
 
     val currentIndex = ui.pages.indexOfFirst { it.cid == ui.currentPage?.cid }
@@ -1699,15 +1757,23 @@ fun PlayerConsoleScreen(
 
     @Composable
     fun RowScope.ConsoleRightPane() {
-            // Right: comments / related / intro / parts panel.
+            // Right: comments / related / intro / parts panel. In single-screen
+            // mode this is a flush, fixed-width column and the intro tab moves
+            // under the video on the left.
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .onFocusChanged { rightPaneFocused = it.hasFocus }
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(
+                        if (singleScreen) RoundedCornerShape(0.dp)
+                        else RoundedCornerShape(12.dp)
+                    )
                     .background(DuoSurface)
-                    .border(1.dp, DuoDivider, RoundedCornerShape(12.dp)),
+                    .then(
+                        if (singleScreen) Modifier
+                        else Modifier.border(1.dp, DuoDivider, RoundedCornerShape(12.dp))
+                    ),
             ) {
                 // The right pane's top edge: Up stays here instead of jumping
                 // back to the left column.
@@ -1718,17 +1784,21 @@ fun PlayerConsoleScreen(
                         // Keep 6dp below the 34dp tabs so the ring does not
                         // collide with the divider/content underneath.
                         .height(46.dp)
-                        .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                        .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(
+                        if (singleScreen) 14.dp else 18.dp
+                    ),
                 ) {
-                    ConsoleTab(
-                        text = "简介",
-                        selected = selectedTab == TAB_INTRO,
-                        modifier = tabUp,
-                        focusRequester = tabFocus[TAB_INTRO],
-                        onClick = { selectedTab = TAB_INTRO },
-                    )
+                    if (!singleScreen) {
+                        ConsoleTab(
+                            text = "简介",
+                            selected = selectedTab == TAB_INTRO,
+                            modifier = tabUp,
+                            focusRequester = tabFocus[TAB_INTRO],
+                            onClick = { selectedTab = TAB_INTRO },
+                        )
+                    }
                     ConsoleTab(
                         text = "评论",
                         count = ui.videoInfo?.stat?.reply ?: 0L,
@@ -1763,6 +1833,13 @@ fun PlayerConsoleScreen(
                             focusRequester = tabFocus[TAB_SEASON],
                             onClick = { selectedTab = TAB_SEASON },
                         )
+                    }
+                    if (singleScreen) {
+                        Spacer(Modifier.weight(1f))
+                        SingleTabMenuButton(onClick = {
+                            singleMenuOpen = true
+                            singleMenuTab = 0
+                        })
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(DuoDivider))
@@ -1848,6 +1925,7 @@ fun PlayerConsoleScreen(
                             pgcFollowFocus = pgcFollowFocus,
                             onDownload = { startDownload() },
                             onPlay = { controller.togglePlay() },
+                            singleScreen = singleScreen,
                             onUploaderClick = { ownerMid?.let(onUploaderClick) },
                             upFocus = tabFocus[TAB_INTRO],
                             uploaderFocus = uploaderFocus,
@@ -1867,14 +1945,534 @@ fun PlayerConsoleScreen(
                             tabFocus = tabFocus[TAB_SEASON],
                             onPlay = { episode ->
                                 controller.reportNow()
-                                selectedTab = TAB_INTRO
+                                if (!singleScreen) {
+                                    selectedTab = TAB_INTRO
+                                    restoreTabFocusSoon()
+                                }
                                 vm.load(episode.bvid, episode.cid.takeIf { it > 0L })
-                                restoreTabFocusSoon()
                             },
                         )
                     }
                 }
             }
+    }
+
+    /**
+     * Single-screen split layout.
+     *
+     * The video layer is always mounted at one call site; only its bounds
+     * change between the split video area and full screen, so toggling the HUD
+     * never creates a second PlayerView. The right column reuses
+     * [ConsoleRightPane] minus the intro tab, which moves under the video.
+     */
+    @Composable
+    fun SingleScreenBody(modifier: Modifier) {
+        BoxWithConstraints(
+            modifier = modifier.fillMaxWidth(),
+        ) {
+            val totalWidth = maxWidth
+            val totalHeight = maxHeight
+            val rightWidth = singleRightPaneWidthDp(totalWidth.value.toInt()).dp
+            val leftWidth = (totalWidth - rightWidth).coerceAtLeast(1.dp)
+            val videoHeight = singleVideoHeightDp(leftWidth.value.toInt())
+                .dp.coerceAtMost(totalHeight)
+
+            Box(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxSize()) {
+                    Spacer(Modifier.width(leftWidth))
+                    ConsoleRightPane()
+                }
+
+                if (!singleFullscreen) {
+                    Box(
+                        modifier = Modifier
+                            .offset(y = videoHeight)
+                            .width(leftWidth)
+                            .height((totalHeight - videoHeight).coerceAtLeast(0.dp))
+                            .background(DuoBg),
+                    ) {
+                        IntroTab(
+                            uiState = ui,
+                            isPgc = ui.isPgc,
+                            isFollowed = isFollowed,
+                            followBusy = followBusy,
+                            isFavorited = isFavorited,
+                            favBusy = favBusy,
+                            isLiked = isLiked,
+                            likeBusy = likeBusy,
+                            isCoined = (coinsGiven ?: 0) > 0,
+                            coinBusy = coinBusy,
+                            likeCount = (ui.videoInfo?.stat?.like ?: 0L) + likeDelta,
+                            coinCount = (ui.videoInfo?.stat?.coin ?: 0L) + coinDelta,
+                            favCount = (ui.videoInfo?.stat?.favorite ?: 0L) + favDelta,
+                            onFollow = { toggleFollow() },
+                            onLike = { toggleLike() },
+                            onCoin = { openCoinOverlay() },
+                            onFavorite = { openFavoriteOverlay() },
+                            likeFocus = likeFocus,
+                            coinFocus = coinFocus,
+                            favoriteFocus = favoriteFocus,
+                            watchLaterBusy = watchLaterBusy,
+                            onWatchLater = { addToWatchLater() },
+                            onShare = { shareVideo() },
+                            watchLaterFocus = watchLaterFocus,
+                            shareFocus = shareFocus,
+                            downloadFocus = downloadFocus,
+                            pgcFollowed = pgcFollowed,
+                            pgcFollowBusy = pgcFollowBusy,
+                            onPgcFollow = { togglePgcFollow() },
+                            pgcFollowFocus = pgcFollowFocus,
+                            onDownload = { startDownload() },
+                            onPlay = { controller.togglePlay() },
+                            singleScreen = true,
+                            onUploaderClick = { ownerMid?.let(onUploaderClick) },
+                            upFocus = tabFocus[TAB_INTRO],
+                            uploaderFocus = uploaderFocus,
+                            followFocus = followFocus,
+                        )
+                    }
+                }
+
+                // One PlayerView: split bounds or full-screen bounds.
+                Box(
+                    modifier = if (singleFullscreen) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier.width(leftWidth).height(videoHeight)
+                    },
+                ) {
+                    PlayerVideoLayer(
+                        controller = controller,
+                        playerViewModel = vm,
+                        modifier = Modifier.fillMaxSize(),
+                        subtitleBottomExtraDp = if (singleFullscreen) 92 else 52,
+                        // The split video is much shorter than fullscreen; rerun
+                        // the size-dependent danmaku mapping when it changes.
+                        danmakuLayoutKey = singleFullscreen,
+                    )
+                    SinglePlayerChrome(
+                        playback = playback,
+                        title = ui.title,
+                        subtitle = ui.videoInfo?.owner?.name.orEmpty(),
+                        isLive = false,
+                        qualityLabel = shortQualityLabel(
+                            ui.currentQuality?.description ?: "清晰度"
+                        ),
+                        speedLabel = videoSpeedLabel(playback.speed),
+                        danmakuEnabled = ui.danmakuEnabled,
+                        subtitleEnabled = ui.subtitleEnabled,
+                        subtitleAvailable = ui.availableSubtitles.isNotEmpty(),
+                        brightness = gestureBrightness,
+                        fullscreen = singleFullscreen,
+                        onToggleFullscreen = {
+                            singleMenuOpen = false
+                            singleFullscreen = !singleFullscreen
+                        },
+                        actions = SinglePlayerChromeActions(
+                            onBack = {
+                                if (singleFullscreen) singleFullscreen = false else leave()
+                            },
+                            onTogglePlay = { controller.togglePlay() },
+                            onSeek = { controller.seekTo(it) },
+                            onToggleDanmaku = { vm.setDanmakuEnabled(!ui.danmakuEnabled) },
+                            onOpenDanmakuMenu = {
+                                singleMenuTab = 1
+                                singleMenuOpen = true
+                            },
+                            onToggleSubtitle = { vm.toggleSubtitle() },
+                            onOpenSubtitleMenu = {
+                                singleMenuTab = 2
+                                singleMenuOpen = true
+                            },
+                            onQuality = { session.openOverlay(DuoOverlay.QUALITY) },
+                            onSpeed = { session.openOverlay(DuoOverlay.SPEED) },
+                            onOpenMenu = {
+                                singleMenuTab = 0
+                                singleMenuOpen = true
+                            },
+                            onBrightness = { value ->
+                                gestureBrightness = value
+                                hostWindow?.let { window ->
+                                    window.attributes = window.attributes.apply {
+                                        screenBrightness = value
+                                    }
+                                }
+                            },
+                            onVolume = { controller.setVolume(it) },
+                            onSpeedBoost = { target ->
+                                if (target == null) {
+                                    controller.setSpeed(speedBeforeBoost)
+                                } else {
+                                    speedBeforeBoost = playback.speed
+                                    controller.setSpeed(target)
+                                }
+                            },
+                        ),
+                    )
+                }
+
+                CompositionLocalProvider(LocalDuoChoiceController provides singleMenuChoice) {
+                    SinglePlayerMenuPanel(
+                        visible = singleMenuOpen,
+                        isLive = false,
+                        tab = singleMenuTab,
+                        onTab = { singleMenuTab = it },
+                        onClose = { singleMenuOpen = false },
+                        hudStyle = singleFullscreen,
+                        modifier = if (singleFullscreen) {
+                            Modifier
+                                .align(Alignment.CenterEnd)
+                                .width(rightWidth)
+                                .fillMaxHeight()
+                        } else {
+                            Modifier
+                                .offset(x = leftWidth)
+                                .width(rightWidth)
+                                .fillMaxHeight()
+                        },
+                    ) {
+                        when (singleMenuTab) {
+                            0 -> {
+                                SingleMenuActionRow(
+                                    label = "清晰度",
+                                    value = ui.currentQuality?.description ?: "自动",
+                                    chevron = true,
+                                    hudStyle = singleFullscreen,
+                                    onClick = { session.openOverlay(DuoOverlay.QUALITY) },
+                                )
+                                SingleMenuActionRow(
+                                    label = "倍速",
+                                    value = videoSpeedLabel(playback.speed),
+                                    chevron = true,
+                                    hudStyle = singleFullscreen,
+                                    onClick = { session.openOverlay(DuoOverlay.SPEED) },
+                                )
+                                SingleMenuActionRow(
+                                    label = "音轨",
+                                    value = ui.currentAudio?.label ?: "自动",
+                                    chevron = true,
+                                    hudStyle = singleFullscreen,
+                                    onClick = {
+                                        pendingSettingsSection = 2
+                                        session.openOverlay(DuoOverlay.SETTINGS)
+                                    },
+                                )
+                                SingleMenuSwitchRow(
+                                    label = "自动连播",
+                                    checked = AppSettings.autoPlayNext,
+                                    hudStyle = singleFullscreen,
+                                    onToggle = {
+                                        AppSettings.autoPlayNext = !AppSettings.autoPlayNext
+                                    },
+                                )
+                                SingleMenuSwitchRow(
+                                    label = "跳过片头",
+                                    checked = AppSettings.skipOpening,
+                                    hudStyle = singleFullscreen,
+                                    onToggle = {
+                                        AppSettings.skipOpening = !AppSettings.skipOpening
+                                    },
+                                )
+                                SingleMenuSwitchRow(
+                                    label = "跳过片尾",
+                                    checked = AppSettings.skipEnding,
+                                    hudStyle = singleFullscreen,
+                                    onToggle = {
+                                        AppSettings.skipEnding = !AppSettings.skipEnding
+                                    },
+                                )
+                                SingleMenuChoiceRow(
+                                    label = "睡眠定时",
+                                    value = sleepTimerLabel(sleepRemainingMs),
+                                    options = sleepTimerOptions.map { minutes ->
+                                        DuoChoiceOption(
+                                            label = if (minutes == 0) "关闭" else "$minutes 分钟",
+                                            selected = minutes == sleepMinutes,
+                                        )
+                                    },
+                                    hudStyle = singleFullscreen,
+                                    onSelect = { index ->
+                                        val minutes = sleepTimerOptions[index]
+                                        sleepMinutes = minutes
+                                        sleepDeadlineMs = if (minutes == 0) {
+                                            0L
+                                        } else {
+                                            System.currentTimeMillis() + minutes * 60_000L
+                                        }
+                                    },
+                                )
+                            }
+
+                            1 -> {
+                                SingleMenuSwitchRow(
+                                    label = "显示弹幕",
+                                    checked = ui.danmakuEnabled,
+                                    hudStyle = singleFullscreen,
+                                    onToggle = { vm.setDanmakuEnabled(!ui.danmakuEnabled) },
+                                )
+                                SingleMenuChoiceRow(
+                                    label = "泳道满时",
+                                    value = if (ui.danmakuAllowOverlap) {
+                                        "允许重叠"
+                                    } else {
+                                        "丢弃超出（不重叠）"
+                                    },
+                                    options = listOf(
+                                        DuoChoiceOption(
+                                            label = "丢弃超出（不重叠）",
+                                            selected = !ui.danmakuAllowOverlap,
+                                        ),
+                                        DuoChoiceOption(
+                                            label = "允许重叠",
+                                            selected = ui.danmakuAllowOverlap,
+                                        ),
+                                    ),
+                                    hudStyle = singleFullscreen,
+                                    onSelect = { index ->
+                                        vm.setDanmakuAllowOverlap(index == 1)
+                                    },
+                                )
+                                SingleMenuChoiceRow(
+                                    label = "不透明度",
+                                    value = "${(ui.danmakuOpacity * 100).toInt()}%",
+                                    options = danmakuOpacityOptions.map { value ->
+                                        DuoChoiceOption(
+                                            label = "${(value * 100).toInt()}%",
+                                            selected = kotlin.math.abs(
+                                                value - ui.danmakuOpacity
+                                            ) < 0.01f,
+                                        )
+                                    },
+                                    hudStyle = singleFullscreen,
+                                    onSelect = { index ->
+                                        vm.setDanmakuOpacity(danmakuOpacityOptions[index])
+                                    },
+                                )
+                                SingleMenuChoiceRow(
+                                    label = "弹幕速度",
+                                    value = danmakuSpeedLabel(ui.danmakuSpeed),
+                                    options = danmakuSpeedOptions.map { value ->
+                                        DuoChoiceOption(
+                                            label = danmakuSpeedLabel(value),
+                                            selected = kotlin.math.abs(
+                                                value - ui.danmakuSpeed
+                                            ) < 0.01f,
+                                        )
+                                    },
+                                    hudStyle = singleFullscreen,
+                                    onSelect = { index ->
+                                        vm.setDanmakuSpeed(danmakuSpeedOptions[index])
+                                    },
+                                )
+                                SingleMenuChoiceRow(
+                                    label = "字号",
+                                    value = danmakuSizeLabel(ui.danmakuTextSize),
+                                    options = danmakuTextSizeOptions.map { value ->
+                                        DuoChoiceOption(
+                                            label = danmakuSizeLabel(value),
+                                            selected = kotlin.math.abs(
+                                                value - ui.danmakuTextSize
+                                            ) < 0.01f,
+                                        )
+                                    },
+                                    hudStyle = singleFullscreen,
+                                    onSelect = { index ->
+                                        vm.setDanmakuTextSize(danmakuTextSizeOptions[index])
+                                    },
+                                )
+                                SingleMenuChoiceRow(
+                                    label = "显示区域",
+                                    value = danmakuAreaLabel(ui.danmakuArea),
+                                    options = danmakuAreaOptions.map { value ->
+                                        DuoChoiceOption(
+                                            label = danmakuAreaLabel(value),
+                                            selected = kotlin.math.abs(
+                                                value - ui.danmakuArea
+                                            ) < 0.01f,
+                                        )
+                                    },
+                                    hudStyle = singleFullscreen,
+                                    onSelect = { index ->
+                                        vm.setDanmakuArea(danmakuAreaOptions[index])
+                                    },
+                                )
+                                SingleMenuChoiceRow(
+                                    label = "弹幕描边",
+                                    value = if (ui.danmakuStroke) "有描边" else "无描边",
+                                    options = listOf(
+                                        DuoChoiceOption(
+                                            label = "有描边",
+                                            selected = ui.danmakuStroke,
+                                        ),
+                                        DuoChoiceOption(
+                                            label = "无描边",
+                                            selected = !ui.danmakuStroke,
+                                        ),
+                                    ),
+                                    hudStyle = singleFullscreen,
+                                    onSelect = { index -> vm.setDanmakuStroke(index == 0) },
+                                )
+                                SingleMenuActionRow(
+                                    label = "屏蔽词",
+                                    value = if (ui.danmakuBlockedWords.isEmpty()) {
+                                        "未设置"
+                                    } else {
+                                        "${ui.danmakuBlockedWords.size} 个"
+                                    },
+                                    chevron = true,
+                                    hudStyle = singleFullscreen,
+                                    onClick = {
+                                        pendingSettingsSection = 0
+                                        session.openOverlay(DuoOverlay.SETTINGS)
+                                    },
+                                )
+                                SingleMenuChoiceRow(
+                                    label = "同屏上限",
+                                    value = danmakuMaxOnScreenLabel(ui.danmakuMaxOnScreen),
+                                    options = danmakuMaxOnScreenOptions.map { value ->
+                                        DuoChoiceOption(
+                                            label = danmakuMaxOnScreenLabel(value),
+                                            selected = value == ui.danmakuMaxOnScreen,
+                                        )
+                                    },
+                                    hudStyle = singleFullscreen,
+                                    onSelect = { index ->
+                                        vm.setDanmakuMaxOnScreen(danmakuMaxOnScreenOptions[index])
+                                    },
+                                )
+                            }
+
+                            2 -> {
+                                if (ui.availableSubtitles.isEmpty()) {
+                                    SingleMenuActionRow(
+                                        label = "字幕",
+                                        value = "当前视频无可用字幕",
+                                        hudStyle = singleFullscreen,
+                                        onClick = {},
+                                    )
+                                } else {
+                                    SingleMenuSwitchRow(
+                                        label = "显示字幕",
+                                        checked = ui.subtitleEnabled,
+                                        hudStyle = singleFullscreen,
+                                        onToggle = { vm.toggleSubtitle() },
+                                    )
+                                    SingleMenuChoiceRow(
+                                        label = "字幕轨道",
+                                        value = if (ui.subtitleEnabled) {
+                                            ui.currentSubtitle?.displayName ?: "未选择"
+                                        } else {
+                                            "已关闭"
+                                        },
+                                        options = ui.availableSubtitles.map { track ->
+                                            DuoChoiceOption(
+                                                label = track.displayName,
+                                                selected = track.lan == ui.currentSubtitle?.lan,
+                                            )
+                                        },
+                                        hudStyle = singleFullscreen,
+                                        onSelect = { index ->
+                                            vm.selectSubtitle(ui.availableSubtitles[index])
+                                        },
+                                    )
+                                    SingleMenuChoiceRow(
+                                        label = "字幕字号",
+                                        value = subtitleSizeLabel(ui.subtitleTextSizeSp),
+                                        options = subtitleTextSizeOptions.map { value ->
+                                            DuoChoiceOption(
+                                                label = subtitleSizeLabel(value),
+                                                selected = kotlin.math.abs(
+                                                    value - ui.subtitleTextSizeSp
+                                                ) < 0.01f,
+                                            )
+                                        },
+                                        hudStyle = singleFullscreen,
+                                        onSelect = { index ->
+                                            vm.setSubtitleTextSize(
+                                                subtitleTextSizeOptions[index]
+                                            )
+                                        },
+                                    )
+                                    SingleMenuChoiceRow(
+                                        label = "字幕背景",
+                                        value = subtitleBackgroundLabel(
+                                            ui.subtitleBackgroundAlpha
+                                        ),
+                                        options = subtitleBackgroundOptions.map { value ->
+                                            DuoChoiceOption(
+                                                label = subtitleBackgroundLabel(value),
+                                                selected = kotlin.math.abs(
+                                                    value - ui.subtitleBackgroundAlpha
+                                                ) < 0.01f,
+                                            )
+                                        },
+                                        hudStyle = singleFullscreen,
+                                        onSelect = { index ->
+                                            vm.setSubtitleBackgroundAlpha(
+                                                subtitleBackgroundOptions[index]
+                                            )
+                                        },
+                                    )
+                                    SingleMenuChoiceRow(
+                                        label = "字幕位置",
+                                        value = subtitlePositionLabel(
+                                            ui.subtitleBottomPaddingDp
+                                        ),
+                                        options = subtitleBottomPaddingOptions.map { value ->
+                                            DuoChoiceOption(
+                                                label = subtitlePositionLabel(value),
+                                                selected = value == ui.subtitleBottomPaddingDp,
+                                            )
+                                        },
+                                        hudStyle = singleFullscreen,
+                                        onSelect = { index ->
+                                            vm.setSubtitleBottomPadding(
+                                                subtitleBottomPaddingOptions[index]
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+
+                            else -> {
+                                if (!ui.isPgc && source == PlaybackSource.ONLINE) {
+                                    SingleMenuActionRow(
+                                        label = "下载",
+                                        value = "选择清晰度 / 分P",
+                                        chevron = true,
+                                        hudStyle = singleFullscreen,
+                                        onClick = { startDownload() },
+                                    )
+                                }
+                                SingleMenuActionRow(
+                                    label = "稍后再看",
+                                    value = if (watchLaterBusy) "处理中…" else "",
+                                    chevron = true,
+                                    hudStyle = singleFullscreen,
+                                    onClick = { addToWatchLater() },
+                                )
+                                SingleMenuActionRow(
+                                    label = "分享",
+                                    value = "复制链接 / 分享",
+                                    chevron = true,
+                                    hudStyle = singleFullscreen,
+                                    onClick = { shareVideo() },
+                                )
+                                SingleMenuSectionLabel(
+                                    text = if (ui.isPgc) {
+                                        "番剧不提供下载；播放/弹幕/字幕在上方标签页"
+                                    } else {
+                                        "播放、弹幕与字幕选项在上方标签页"
+                                    },
+                                    hudStyle = singleFullscreen,
+                                )
+                            }
+                        }
+                    }
+                }
+                DuoChoiceHost(singleMenuChoice, hudStyle = singleFullscreen)
+            }
+        }
     }
 
     Column(
@@ -1971,16 +2569,20 @@ fun PlayerConsoleScreen(
             }
         }
 
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            ConsoleLeftPane()
+        if (singleScreen) {
+            SingleScreenBody(Modifier.weight(1f))
+        } else {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ConsoleLeftPane()
 
-            ConsoleRightPane()
+                ConsoleRightPane()
+            }
         }
     }
 
@@ -2015,6 +2617,7 @@ fun PlayerConsoleScreen(
             title = "清晰度",
             onDismiss = { session.closeOverlay() },
             closeFocus = qualityCloseFocus,
+            hudStyle = singleScreen && singleFullscreen,
             modifier = focusTrap,
         ) {
             if (ui.availableQualities.isEmpty()) {
@@ -2092,6 +2695,7 @@ fun PlayerConsoleScreen(
         OverlayCard(
             title = "倍速",
             onDismiss = { session.closeOverlay() },
+            hudStyle = singleScreen && singleFullscreen,
             modifier = Modifier.onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
@@ -2138,6 +2742,7 @@ fun PlayerConsoleScreen(
         OverlayCard(
             title = "下载视频",
             onDismiss = { session.closeOverlay() },
+            hudStyle = singleScreen && singleFullscreen,
             modifier = Modifier.onPreviewKeyEvent { event ->
                 // The start button is the last focus stop; Down must not reach
                 // the console behind the scrim.
@@ -2343,6 +2948,7 @@ fun PlayerConsoleScreen(
         OverlayCard(
             title = "投币",
             onDismiss = { session.closeOverlay() },
+            hudStyle = singleScreen && singleFullscreen,
         ) {
             Column(Modifier.fillMaxWidth()) {
                 Text(
@@ -2404,6 +3010,7 @@ fun PlayerConsoleScreen(
             title = "选择收藏夹",
             onDismiss = { session.closeOverlay() },
             closeFocus = favCloseFocus,
+            hudStyle = singleScreen && singleFullscreen,
         ) {
             Column(
                 Modifier
@@ -2453,7 +3060,10 @@ fun PlayerConsoleScreen(
         val blockedFieldFocus = remember { FocusRequester() }
         val regexFieldFocus = remember { FocusRequester() }
         val authorFirstFocus = remember { FocusRequester() }
-        var settingsSection by remember { mutableIntStateOf(0) }
+        var settingsSection by remember {
+            mutableIntStateOf(pendingSettingsSection.takeIf { it in 0..3 } ?: 0)
+        }
+        LaunchedEffect(Unit) { pendingSettingsSection = -1 }
         // 0 main, 1 filter page, 2 blocked words, 3 regex, 4 blocked authors.
         var settingsPage by remember { mutableIntStateOf(0) }
         val editingBlocked = settingsPage == 2
@@ -2568,6 +3178,7 @@ fun PlayerConsoleScreen(
 
         CompositionLocalProvider(LocalDuoChoiceController provides settingsChoice) {
         OverlayCard(
+            hudStyle = singleScreen && singleFullscreen,
             title = when (settingsPage) {
                 1 -> "弹幕过滤"
                 2 -> "屏蔽词"
@@ -3152,7 +3763,7 @@ fun PlayerConsoleScreen(
                 }
             }
         }
-        DuoChoiceHost(settingsChoice)
+        DuoChoiceHost(settingsChoice, hudStyle = singleScreen && singleFullscreen)
         }
     }
 
@@ -3165,6 +3776,7 @@ fun PlayerConsoleScreen(
             loggedIn = BilibiliApi.loginCookies.isNotBlank(),
             mode = danmakuMode,
             color = danmakuColor,
+            hudStyle = singleScreen && singleFullscreen,
             onMode = { danmakuMode = it },
             onColor = { danmakuColor = it },
             onText = { danmakuDraft = it },
@@ -3183,6 +3795,7 @@ fun PlayerConsoleScreen(
             sending = commentSending,
             error = commentSendError,
             loggedIn = BilibiliApi.loginCookies.isNotBlank(),
+            hudStyle = singleScreen && singleFullscreen,
             onText = { commentDraft = it },
             onSend = { submitComment() },
             onCancel = {
@@ -3197,6 +3810,7 @@ fun PlayerConsoleScreen(
             userName = commentDeleteTarget?.member?.uname.orEmpty(),
             deleting = commentDeleting,
             error = commentDeleteError,
+            hudStyle = singleScreen && singleFullscreen,
             onConfirm = { confirmDeleteComment() },
             onCancel = { session.closeOverlay() },
         )
@@ -3245,6 +3859,7 @@ private fun IntroTab(
     pgcFollowFocus: FocusRequester,
     onDownload: () -> Unit,
     onPlay: () -> Unit,
+    singleScreen: Boolean = false,
     onUploaderClick: () -> Unit = {},
     upFocus: FocusRequester,
     uploaderFocus: FocusRequester,
@@ -3280,22 +3895,24 @@ private fun IntroTab(
             }
         } else {
             Row(verticalAlignment = Alignment.Top) {
-            AsyncImage(
-                model = fixPic(info.pic),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .width(112.dp)
-                    .height(63.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(DuoSurfaceHigh),
-            )
-            Spacer(Modifier.width(8.dp))
+            if (!singleScreen) {
+                AsyncImage(
+                    model = fixPic(info.pic),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .width(112.dp)
+                        .height(63.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(DuoSurfaceHigh),
+                )
+                Spacer(Modifier.width(8.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     text = info.title,
                     color = DuoTextPrimary,
-                    fontSize = 12.sp,
+                    fontSize = if (singleScreen) 14.sp else 12.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -3442,7 +4059,9 @@ private fun IntroTab(
                     active = isLiked == true,
                     onClick = onLike,
                     focusRequester = likeFocus,
-                    modifier = Modifier.focusProperties { down = watchLaterFocus },
+                    modifier = Modifier.focusProperties {
+                        down = if (singleScreen) FocusRequester.Cancel else watchLaterFocus
+                    },
                 )
                 ActionPill(
                     icon = Icons.Filled.MonetizationOn,
@@ -3454,7 +4073,9 @@ private fun IntroTab(
                     active = isCoined,
                     onClick = onCoin,
                     focusRequester = coinFocus,
-                    modifier = Modifier.focusProperties { down = shareFocus },
+                    modifier = Modifier.focusProperties {
+                        down = if (singleScreen) FocusRequester.Cancel else shareFocus
+                    },
                 )
                 ActionPill(
                     icon = if (isFavorited == true) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
@@ -3466,61 +4087,85 @@ private fun IntroTab(
                     active = isFavorited == true,
                     onClick = onFavorite,
                     focusRequester = favoriteFocus,
-                    modifier = Modifier.focusProperties { down = shareFocus },
+                    modifier = Modifier.focusProperties {
+                        down = if (singleScreen) FocusRequester.Cancel else shareFocus
+                    },
                 )
-                ActionPill(
-                    icon = Icons.Filled.FileDownload,
-                    text = "下载",
-                    active = false,
-                    onClick = onDownload,
-                    focusRequester = downloadFocus,
-                    modifier = Modifier.focusProperties { down = shareFocus },
-                )
+                if (!singleScreen) {
+                    ActionPill(
+                        icon = Icons.Filled.FileDownload,
+                        text = "下载",
+                        active = false,
+                        onClick = onDownload,
+                        focusRequester = downloadFocus,
+                        modifier = Modifier.focusProperties { down = shareFocus },
+                    )
+                }
             }
         }
 
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (isPgc) {
+        if (!singleScreen) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (isPgc) {
+                    ActionPill(
+                        icon = if (pgcFollowed == true) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        text = when {
+                            pgcFollowBusy -> "处理中"
+                            pgcFollowed == true -> "已追番"
+                            else -> "追番"
+                        },
+                        active = pgcFollowed == true,
+                        onClick = onPgcFollow,
+                        focusRequester = pgcFollowFocus,
+                        modifier = Modifier.focusProperties {
+                            up = upFocus
+                            right = watchLaterFocus
+                            down = FocusRequester.Cancel
+                        },
+                    )
+                }
                 ActionPill(
-                    icon = if (pgcFollowed == true) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    text = when {
-                        pgcFollowBusy -> "处理中"
-                        pgcFollowed == true -> "已追番"
-                        else -> "追番"
-                    },
-                    active = pgcFollowed == true,
-                    onClick = onPgcFollow,
-                    focusRequester = pgcFollowFocus,
+                    icon = Icons.Outlined.WatchLater,
+                    text = if (watchLaterBusy) "处理中" else "稍后再看",
+                    active = false,
+                    onClick = onWatchLater,
+                    focusRequester = watchLaterFocus,
                     modifier = Modifier.focusProperties {
-                        up = upFocus
-                        right = watchLaterFocus
+                        up = if (isPgc) upFocus else likeFocus
+                        left = if (isPgc) pgcFollowFocus else FocusRequester.Cancel
+                        right = shareFocus
+                        down = FocusRequester.Cancel
+                    },
+                )
+                ActionPill(
+                    icon = Icons.Outlined.Share,
+                    text = "分享",
+                    active = false,
+                    onClick = onShare,
+                    focusRequester = shareFocus,
+                    modifier = Modifier.focusProperties {
+                        up = if (isPgc) upFocus else coinFocus
+                        left = watchLaterFocus
                         down = FocusRequester.Cancel
                     },
                 )
             }
+        } else if (isPgc) {
+            // Single-screen: watch later/share live in the slide-out menu.
             ActionPill(
-                icon = Icons.Outlined.WatchLater,
-                text = if (watchLaterBusy) "处理中" else "稍后再看",
-                active = false,
-                onClick = onWatchLater,
-                focusRequester = watchLaterFocus,
-                modifier = Modifier.focusProperties {
-                    up = if (isPgc) upFocus else likeFocus
-                    left = if (isPgc) pgcFollowFocus else FocusRequester.Cancel
-                    right = shareFocus
-                    down = FocusRequester.Cancel
+                icon = if (pgcFollowed == true) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                text = when {
+                    pgcFollowBusy -> "处理中"
+                    pgcFollowed == true -> "已追番"
+                    else -> "追番"
                 },
-            )
-            ActionPill(
-                icon = Icons.Outlined.Share,
-                text = "分享",
-                active = false,
-                onClick = onShare,
-                focusRequester = shareFocus,
+                active = pgcFollowed == true,
+                onClick = onPgcFollow,
+                focusRequester = pgcFollowFocus,
                 modifier = Modifier.focusProperties {
-                    up = if (isPgc) upFocus else coinFocus
-                    left = watchLaterFocus
+                    up = upFocus
+                    right = FocusRequester.Cancel
                     down = FocusRequester.Cancel
                 },
             )
@@ -4710,6 +5355,7 @@ private fun CommentSendOverlay(
     sending: Boolean,
     error: String?,
     loggedIn: Boolean,
+    hudStyle: Boolean = false,
     onText: (String) -> Unit,
     onSend: () -> Unit,
     onCancel: () -> Unit,
@@ -4725,7 +5371,7 @@ private fun CommentSendOverlay(
     }
     val length = text.trim().length
     val valid = validateComment(text) == null
-    OverlayCard(title = title, onDismiss = onCancel) {
+    OverlayCard(title = title, onDismiss = onCancel, hudStyle = hudStyle) {
         Column(Modifier.fillMaxWidth()) {
             Text(
                 text = "评论会公开显示在当前视频下",
@@ -4809,12 +5455,13 @@ private fun CommentDeleteOverlay(
     userName: String,
     deleting: Boolean,
     error: String?,
+    hudStyle: Boolean = false,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val cancelFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
-    OverlayCard(title = "删除评论", onDismiss = onCancel) {
+    OverlayCard(title = "删除评论", onDismiss = onCancel, hudStyle = hudStyle) {
         Column(Modifier.fillMaxWidth()) {
             Text(
                 text = if (userName.isBlank()) {
@@ -4861,6 +5508,7 @@ private fun DanmakuSendOverlay(
     loggedIn: Boolean,
     mode: Int,
     color: Long,
+    hudStyle: Boolean = false,
     onMode: (Int) -> Unit,
     onColor: (Long) -> Unit,
     onText: (String) -> Unit,
@@ -4876,7 +5524,7 @@ private fun DanmakuSendOverlay(
         keyboard?.show()
     }
     val length = danmakuLength(text.trim())
-    OverlayCard(title = "发送弹幕", onDismiss = onCancel) {
+    OverlayCard(title = "发送弹幕", onDismiss = onCancel, hudStyle = hudStyle) {
         Column(Modifier.fillMaxWidth()) {
             Text(
                 text = "发送在 ${formatTime(positionMs)} · ${danmakuModeLabel(mode)}弹幕",
@@ -4940,13 +5588,15 @@ private fun OverlayCard(
     title: String,
     onDismiss: () -> Unit,
     closeFocus: FocusRequester? = null,
+    hudStyle: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    CompositionLocalProvider(LocalHudOverlay provides hudStyle) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.72f))
+            .background(Color.Black.copy(alpha = if (hudStyle) 0.42f else 0.72f))
             .clickable { onDismiss() },
         contentAlignment = Alignment.Center,
     ) {
@@ -4981,6 +5631,7 @@ private fun OverlayCard(
             Spacer(Modifier.height(4.dp))
             content()
         }
+    }
     }
 }
 
@@ -5287,7 +5938,7 @@ private fun DanmakuAuthorRow(
 }
 
 @Composable
-private fun DanmakuSettingRow(
+internal fun DanmakuSettingRow(
     label: String,
     value: String,
     vip: Boolean = false,
@@ -5739,3 +6390,5 @@ private fun formatDate(epochSeconds: Long): String {
     return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
         .format(java.util.Date(epochSeconds * 1000L))
 }
+
+/** Current window brightness, falling back to the system slider value. */

@@ -26,8 +26,8 @@ android {
         applicationId = "cn.xfangfang.biliduo"
         minSdk = 24
         targetSdk = 34
-        versionCode = 65
-        versionName = "0.2.0-rc64"
+        versionCode = 66
+        versionName = "0.2.0-rc65"
     }
 
     signingConfigs {

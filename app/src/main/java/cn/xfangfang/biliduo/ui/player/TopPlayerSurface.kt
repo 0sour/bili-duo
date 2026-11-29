@@ -1,6 +1,8 @@
 package cn.xfangfang.biliduo.ui.player
 
+import android.content.Context
 import android.graphics.Color
+import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -53,7 +55,7 @@ fun TopPlayerSurface(
         if (state.isActive) {
             AndroidView(
                 factory = { context ->
-                    PlayerView(context).apply {
+                    TouchlessPlayerView(context).apply {
                         setBackgroundColor(Color.BLACK)
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -78,4 +80,16 @@ fun TopPlayerSurface(
             )
         }
     }
+}
+
+/**
+ * Single-screen chrome is Compose content drawn over the PlayerView. When the
+ * PlayerView consumes a DOWN, Compose never sees the gesture and taps on the
+ * video (show/hide HUD, buttons) are silently lost on the Duo. The surface has
+ * no controller and needs no touch handling, so decline every touch event.
+ */
+private class TouchlessPlayerView(context: Context) : PlayerView(context) {
+    override fun onTouchEvent(event: MotionEvent): Boolean = false
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
 }

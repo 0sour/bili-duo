@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import androidx.media3.common.Player
@@ -40,6 +41,10 @@ import master.flame.danmaku.ui.widget.DanmakuView as DfmView
  * keys by cid, engine, list identity and layout-affecting settings.
  */
 class DfmDanmakuView(context: Context) : FrameLayout(context) {
+
+    /** Danmaku are display-only here: never steal gestures from the chrome. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean = false
+
 
     private val mainHandler = Handler(Looper.getMainLooper())
 

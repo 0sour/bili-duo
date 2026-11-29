@@ -42,6 +42,7 @@ class LiveDanmakuView @JvmOverloads constructor(
     private var area = 1f
     private var maxOnScreen = 0
     private var blockedWords: Set<String> = emptySet()
+    private var appliedLayoutKey: Any? = null
     private var running = false
     private var attached = false
 
@@ -86,6 +87,7 @@ class LiveDanmakuView @JvmOverloads constructor(
         area: Float = 1f,
         blockedWords: Set<String> = emptySet(),
         maxOnScreen: Int = 0,
+        layoutKey: Any? = null,
     ) {
         val nextOpacity = opacity.coerceIn(0.2f, 1f)
         val nextSpeed = speed.coerceIn(0.5f, 2f)
@@ -102,6 +104,15 @@ class LiveDanmakuView @JvmOverloads constructor(
             laneFreeAt = FloatArray(0)
             lastMessageId = 0L
         }
+        if (layoutKey != appliedLayoutKey) {
+            // The viewport changed shape (single-screen split <-> fullscreen).
+            // Drop placed/queued nodes so the next draw uses the new height
+            // for its font, but keep lastMessageId so old chat is not replayed.
+            nodes.clear()
+            pending.clear()
+            laneFreeAt = FloatArray(0)
+        }
+        appliedLayoutKey = layoutKey
         val metricsChanged = nextSize != this.textSizeSp || nextArea != this.area
         if (metricsChanged) {
             // Existing nodes were measured with the old size/area.

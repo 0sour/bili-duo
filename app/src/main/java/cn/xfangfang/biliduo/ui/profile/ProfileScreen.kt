@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalComposeUiApi::class)
+
 package cn.xfangfang.biliduo.ui.profile
 
 import androidx.compose.foundation.background
@@ -31,6 +33,8 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.WatchLater
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +61,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -65,8 +71,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.xfangfang.biliduo.data.local.AppSettings
+import cn.xfangfang.biliduo.data.local.SingleScreenHost
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -128,6 +137,8 @@ fun ProfileScreen(
     var focusRestorePending by remember { mutableStateOf(lastMenuIndex >= 0) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val swapFocus = remember { FocusRequester() }
+    val singleModeFocus = remember { FocusRequester() }
+    val singleHostFocus = remember { FocusRequester() }
     val logoutFocus = remember { FocusRequester() }
     val menuScroll = rememberScrollState()
     val menuScope = rememberCoroutineScope()
@@ -136,6 +147,13 @@ fun ProfileScreen(
     // on the control screen. Both swap together with the layout.
     val videoScreen = if (displaySwapped) "下屏" else "上屏"
     val controlScreen = if (displaySwapped) "上屏" else "下屏"
+    val context = LocalContext.current
+    fun bringAppToFront() {
+        context.getSystemService(android.app.ActivityManager::class.java)
+            ?.appTasks
+            ?.firstOrNull()
+            ?.moveToFront()
+    }
 
     LaunchedEffect(Unit) {
         val index = lastMenuIndex
@@ -287,19 +305,102 @@ fun ProfileScreen(
                     .verticalScroll(menuScroll)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
-                if (displaySwapAvailable) {
-                    Spacer(Modifier.height(6.dp))
-                    DisplaySwapButton(
-                        swapped = displaySwapped,
-                        focusRequester = swapFocus,
+                // Swap / single-screen / host live in one compact row so they
+                // no longer push the menu list down; A or tap toggles each.
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (displaySwapAvailable) {
+                        ProfileQuickButton(
+                            icon = Icons.Outlined.SwapVert,
+                            title = "交换上下屏",
+                            status = if (displaySwapped) "视频在下" else "视频在上",
+                            focusRequester = swapFocus,
+                            focusEnabled = !focusRestorePending,
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusProperties {
+                                    left = FocusRequester.Cancel
+                                    right = singleModeFocus
+                                    down = menuFocuses[0]
+                                },
+                            onClick = onToggleDisplaySwap,
+                        )
+                    }
+                    ProfileQuickButton(
+                        icon = Icons.Outlined.Smartphone,
+                        title = "单屏模式",
+                        status = when {
+                            !AppSettings.singleScreen -> "关闭"
+                            AppSettings.singleScreenHost == SingleScreenHost.BOTTOM ->
+                                "仅下屏显示"
+                            else -> "仅上屏显示"
+                        },
+                        focusRequester = singleModeFocus,
                         focusEnabled = !focusRestorePending,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .focusProperties { down = menuFocuses[0] },
-                        onClick = onToggleDisplaySwap,
+                            .weight(1f)
+                            .focusProperties {
+                                left = if (displaySwapAvailable) {
+                                    swapFocus
+                                } else {
+                                    FocusRequester.Cancel
+                                }
+                                right = singleHostFocus
+                                down = menuFocuses[0]
+                            },
+                        onClick = {
+                            if (AppSettings.singleScreen) {
+                                val inBottomHost =
+                                    AppSettings.singleScreenHost == SingleScreenHost.BOTTOM
+                                AppSettings.singleScreen = false
+                                if (inBottomHost) bringAppToFront()
+                            } else {
+                                AppSettings.singleScreen = true
+                            }
+                        },
                     )
-                    Spacer(Modifier.height(6.dp))
+                    ProfileQuickButton(
+                        icon = Icons.Outlined.SwapHoriz,
+                        title = "单屏屏幕",
+                        status = when {
+                            !AppSettings.singleScreen ->
+                                if (AppSettings.singleScreenHost == SingleScreenHost.BOTTOM) {
+                                    "下屏 · 待开启"
+                                } else {
+                                    "上屏 · 待开启"
+                                }
+                            AppSettings.singleScreenHost == SingleScreenHost.BOTTOM ->
+                                "下屏显示"
+                            else -> "上屏显示"
+                        },
+                        focusRequester = singleHostFocus,
+                        focusEnabled = !focusRestorePending,
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusProperties {
+                                left = singleModeFocus
+                                right = FocusRequester.Cancel
+                                down = menuFocuses[0]
+                            },
+                        onClick = {
+                            val target =
+                                if (AppSettings.singleScreenHost == SingleScreenHost.BOTTOM) {
+                                    SingleScreenHost.TOP
+                                } else {
+                                    SingleScreenHost.BOTTOM
+                                }
+                            val needsFront = AppSettings.singleScreen &&
+                                target == SingleScreenHost.TOP &&
+                                AppSettings.singleScreenHost == SingleScreenHost.BOTTOM
+                            AppSettings.singleScreenHost = target
+                            if (needsFront) bringAppToFront()
+                        },
+                    )
                 }
+                Spacer(Modifier.height(6.dp))
                 val entries = listOf(
                     ProfileMenuEntry("观看历史", Icons.Outlined.History, onHistoryClick),
                     ProfileMenuEntry("稍后再看", Icons.Outlined.WatchLater, onWatchLaterClick),
@@ -344,8 +445,8 @@ fun ProfileScreen(
                         modifier = Modifier
                             .focusRequester(menuFocuses[index])
                             .then(
-                                if (index == 0 && displaySwapAvailable) {
-                                    Modifier.focusProperties { up = swapFocus }
+                                if (index == 0) {
+                                    Modifier.focusProperties { up = singleHostFocus }
                                 } else {
                                     Modifier
                                 }
@@ -586,17 +687,16 @@ private fun ProfileHeader(
 }
 
 @Composable
-private fun DisplaySwapButton(
-    swapped: Boolean,
+private fun ProfileQuickButton(
+    icon: ImageVector,
+    title: String,
+    status: String,
     focusRequester: FocusRequester,
     focusEnabled: Boolean = true,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    // The focus target owns 7dp of transparent vertical margin so the ring is
-    // inside the scroll viewport even when bring-into-view aligns this button
-    // with the top/bottom edge. Same pattern as the home cards.
     Box(
         modifier = modifier
             .focusRequester(focusRequester)
@@ -605,56 +705,40 @@ private fun DisplaySwapButton(
             .duoClickable(onClick = onClick)
             .padding(vertical = 7.dp),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(58.dp)
                 .duoFocusRing(RoundedCornerShape(10.dp), focused = focused)
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (focused) ProfileSurface2 else ProfileSurface)
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 10.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(ProfilePink.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Outlined.SwapVert,
+                    imageVector = icon,
                     contentDescription = null,
                     tint = ProfilePink,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(16.dp),
                 )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+                Spacer(Modifier.width(5.dp))
                 Text(
-                    text = "交换上下屏显示",
+                    text = title,
                     color = ProfileText,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (swapped) {
-                        "当前：上屏操作 · 下屏播放"
-                    } else {
-                        "当前：上屏播放 · 下屏操作"
-                    },
-                    color = ProfileTertiary,
-                    fontSize = 10.sp,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
-                text = "切换",
-                color = ProfilePink,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
+                text = status,
+                color = ProfileTertiary,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

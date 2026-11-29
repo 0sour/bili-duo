@@ -3,6 +3,7 @@
 package cn.xfangfang.biliduo.ui.settings
 
 import android.content.ActivityNotFoundException
+import android.app.ActivityManager
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -786,7 +787,6 @@ private fun PlaySettings(
     bottomModifier: Modifier,
 ) {
     val subtitleFocus = remember { FocusRequester() }
-
     SettingsSection("视频设置 · 每次打开视频时应用")
     val qualityVip = videoQualityOptions
         .firstOrNull { it.qn == preference.quality }?.vip == true
@@ -804,8 +804,6 @@ private fun PlaySettings(
         onSelect = { index ->
             onPreference(preference.copy(quality = videoQualityOptions[index].qn))
         },
-        focusRequester = firstFocus,
-        modifier = settingsTopEdge(backFocus),
     )
     val audioVip = audioQualityOptions
         .firstOrNull { it.id == preference.audioQuality }?.vip == true

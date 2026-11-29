@@ -29,12 +29,31 @@ class SecondScreenController(
     private var presentation: SecondScreenPresentation? = null
     private var started = false
     private var videoOnly = false
+    private var singleUiMode = false
+    private var enabled = true
 
     init {
         displayManager.registerDisplayListener(this, null)
     }
 
     fun hasSecondaryDisplay(): Boolean = findSecondaryDisplay() != null
+
+    /**
+     * Single-screen mode owns the Activity display and must not create or show
+     * a bottom Presentation. Disabling dismisses the current window; enabling
+     * recreates it if the Activity is started.
+     */
+    fun setEnabled(value: Boolean) {
+        if (enabled == value) return
+        enabled = value
+        if (!value) {
+            started = false
+            hidePresentation()
+        } else {
+            started = true
+            showIfPossible()
+        }
+    }
 
     /**
      * Swapped layout: the Presentation renders only video, so its window must
@@ -45,10 +64,21 @@ class SecondScreenController(
         presentation?.setInteractive(!value)
     }
 
+    /**
+     * Single-screen host = bottom: the Presentation owns the whole UI, so its
+     * system Back must run Compose BackHandlers through the Activity dispatcher
+     * (overlay -> menu -> fullscreen -> page), not the dual-screen console chain.
+     */
+    fun setSingleUiMode(value: Boolean) {
+        if (singleUiMode == value) return
+        singleUiMode = value
+        presentation?.setActivityBackDispatcher(value)
+    }
+
     /** Called from Activity.onStart. */
     fun show() {
         started = true
-        showIfPossible()
+        if (enabled) showIfPossible()
     }
 
     /**
@@ -74,7 +104,7 @@ class SecondScreenController(
         get() = runCatching { presentation?.isShowing == true }.getOrDefault(false)
 
     private fun showIfPossible() {
-        if (!started || isShowing) return
+        if (!enabled || !started || isShowing) return
         val existing = presentation
         if (existing != null) {
             runCatching { existing.show() }
@@ -98,6 +128,7 @@ class SecondScreenController(
         }
         val panel = SecondScreenPresentation(activity, display, content, onBack)
         try {
+            panel.setActivityBackDispatcher(singleUiMode)
             panel.show()
             presentation = panel
             panel.setInteractive(!videoOnly)

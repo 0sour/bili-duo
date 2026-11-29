@@ -2,6 +2,10 @@
 
 package cn.xfangfang.biliduo.ui.live
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +14,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +61,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -135,20 +143,53 @@ import cn.xfangfang.biliduo.ui.duo.restoreDuoFocusNow
 import cn.xfangfang.biliduo.ui.player.PlayerController
 import cn.xfangfang.biliduo.ui.player.PlayerUiState
 import cn.xfangfang.biliduo.ui.player.PlayerViewModel
+import cn.xfangfang.biliduo.ui.player.DanmakuSettingRow
+import cn.xfangfang.biliduo.ui.player.SingleMenuActionRow
+import cn.xfangfang.biliduo.ui.player.SingleMenuChoiceRow
+import cn.xfangfang.biliduo.ui.player.SingleMenuSectionLabel
+import cn.xfangfang.biliduo.ui.player.SingleMenuSwitchRow
+import cn.xfangfang.biliduo.ui.duo.LocalDuoHostWindow
+import cn.xfangfang.biliduo.ui.duo.applyWindowBrightness
+import cn.xfangfang.biliduo.ui.duo.readWindowBrightness
+import cn.xfangfang.biliduo.ui.player.SinglePlayerChrome
+import cn.xfangfang.biliduo.ui.duo.LocalDuoHostWindow
+import cn.xfangfang.biliduo.ui.duo.applyWindowBrightness
+import cn.xfangfang.biliduo.ui.duo.readWindowBrightness
+import cn.xfangfang.biliduo.ui.player.SinglePlayerChromeActions
+import cn.xfangfang.biliduo.ui.player.SinglePlayerLoadingOverlay
+import cn.xfangfang.biliduo.ui.player.SinglePlayerMenuPanel
+import cn.xfangfang.biliduo.ui.player.SingleTabMenuButton
+import cn.xfangfang.biliduo.ui.player.singleRightPaneWidthDp
+import cn.xfangfang.biliduo.ui.player.singleVideoHeightDp
+import cn.xfangfang.biliduo.ui.top.PlayerVideoLayer
 import cn.xfangfang.biliduo.util.fixPic
 import cn.xfangfang.biliduo.util.formatCount
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val LiveBg: Color @Composable get() = DuoTheme.colors.bg
-private val LiveSurface: Color @Composable get() = DuoTheme.colors.surface1
-private val LiveSurfaceHigh: Color @Composable get() = DuoTheme.colors.surface3
-private val LivePink: Color @Composable get() = DuoTheme.colors.pinkInk
-private val LiveText: Color @Composable get() = DuoTheme.colors.text
-private val LiveTextPrimary: Color @Composable get() = DuoTheme.colors.text
+private val LocalLiveHud = staticCompositionLocalOf { false }
+
+private val LiveBg: Color @Composable get() =
+    if (LocalLiveHud.current) Color.Black else DuoTheme.colors.bg
+private val LiveSurface: Color @Composable get() =
+    if (LocalLiveHud.current) Color.Black.copy(alpha = 0.90f)
+    else DuoTheme.colors.surface1
+private val LiveSurfaceHigh: Color @Composable get() =
+    if (LocalLiveHud.current) Color.White.copy(alpha = 0.12f)
+    else DuoTheme.colors.surface3
+private val LivePink: Color @Composable get() =
+    if (LocalLiveHud.current) Color(0xFFFF8FB1) else DuoTheme.colors.pinkInk
+private val LiveText: Color @Composable get() =
+    if (LocalLiveHud.current) Color.White else DuoTheme.colors.text
+private val LiveTextPrimary: Color @Composable get() =
+    if (LocalLiveHud.current) Color.White else DuoTheme.colors.text
 private val LiveOnPink: Color @Composable get() = DuoTheme.colors.onPink
-private val LiveTextSecondary: Color @Composable get() = DuoTheme.colors.secondary
-private val LiveTextTertiary: Color @Composable get() = DuoTheme.colors.tertiary
+private val LiveTextSecondary: Color @Composable get() =
+    if (LocalLiveHud.current) Color.White.copy(alpha = 0.70f)
+    else DuoTheme.colors.secondary
+private val LiveTextTertiary: Color @Composable get() =
+    if (LocalLiveHud.current) Color.White.copy(alpha = 0.50f)
+    else DuoTheme.colors.tertiary
 private val LiveDivider: Color @Composable get() = DuoTheme.colors.outline
 private val LiveUsername: Color @Composable get() = DuoTheme.colors.blue
 private val LiveMedal: Color @Composable get() = DuoTheme.colors.warning
@@ -171,6 +212,7 @@ fun LiveConsoleScreen(
     vm: PlayerViewModel,
     session: DuoSessionViewModel,
     onBack: () -> Unit,
+    singleScreen: Boolean = false,
 ) {
     val ui by vm.uiState.collectAsState()
     val playback by controller.state.collectAsState()
@@ -204,6 +246,28 @@ fun LiveConsoleScreen(
     val rightPaneFocusedState by rememberUpdatedState(rightPaneFocused)
     var initialFocusApplied by remember { mutableStateOf(false) }
     val currentTab by rememberUpdatedState(selectedTab)
+
+    // Single-screen split state. The menu panel covers the right column; the
+    // video layer stays mounted across split/fullscreen.
+    var singleMenuOpen by remember { mutableStateOf(false) }
+    var singleMenuTab by remember { mutableIntStateOf(0) }
+    var singleFullscreen by remember { mutableStateOf(false) }
+    val singleMenuChoice = rememberDuoChoiceController()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val hostWindow = LocalDuoHostWindow.current
+    var gestureBrightness by remember {
+        mutableFloatStateOf(readWindowBrightness(hostWindow, context))
+    }
+    DisposableEffect(hostWindow) {
+        val original = hostWindow?.attributes?.screenBrightness ?: -1f
+        onDispose {
+            hostWindow?.let { window ->
+                window.attributes = window.attributes.apply {
+                    screenBrightness = original
+                }
+            }
+        }
+    }
 
     val playFocus = remember { FocusRequester() }
     val refreshFocus = remember { FocusRequester() }
@@ -333,7 +397,16 @@ fun LiveConsoleScreen(
         }
     }
 
-    BackHandler { if (overlay != null) session.closeOverlay() else leave() }
+    BackHandler {
+        when {
+            !singleScreen -> if (overlay != null) session.closeOverlay() else leave()
+            overlay != null -> session.handleBackKey()
+            singleMenuChoice.request != null -> dismissDuoChoice(singleMenuChoice, scope)
+            singleMenuOpen -> singleMenuOpen = false
+            singleFullscreen -> singleFullscreen = false
+            else -> session.handleBackKey()
+        }
+    }
 
     LaunchedEffect(Unit) {
         session.onPlayerEntered()
@@ -453,6 +526,358 @@ fun LiveConsoleScreen(
         onDispose { session.setOverlayBackInterceptor(null) }
     }
 
+    /**
+     * Single-screen live split: embedded video + title/room info on the left,
+     * live chat only on the right. The video layer is one call site so the
+     * split/fullscreen toggle never recreates the PlayerView.
+     */
+    @Composable
+    fun SingleLiveBody(modifier: Modifier) {
+        BoxWithConstraints(
+            modifier = modifier.fillMaxWidth(),
+        ) {
+            val totalWidth = maxWidth
+            val totalHeight = maxHeight
+            val rightWidth = singleRightPaneWidthDp(totalWidth.value.toInt()).dp
+            val leftWidth = (totalWidth - rightWidth).coerceAtLeast(1.dp)
+            val videoHeight = singleVideoHeightDp(leftWidth.value.toInt())
+                .dp.coerceAtMost(totalHeight)
+
+            Box(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxSize()) {
+                    Spacer(Modifier.width(leftWidth))
+                    LiveRightPane(
+                        selectedTab = selectedTab,
+                        unread = unread,
+                        detail = detail,
+                        isLoading = ui.isLoading,
+                        chatState = chatState,
+                        messages = visibleMessages,
+                        chatListState = chatListState,
+                        chatEnterToken = chatEnterToken,
+                        draft = draft,
+                        sending = sending,
+                        sendError = sendError,
+                        loggedIn = loggedIn,
+                        isFollowed = isFollowed,
+                        followBusy = followBusy,
+                        followError = followError,
+                        tabFocus = tabFocus,
+                        playFocus = playFocus,
+                        onTab = { tab ->
+                            selectedTab = tab
+                            keyboard?.hide()
+                        },
+                        onDraft = {
+                            if (liveChatLength(it) <= LIVE_CHAT_MAX_LENGTH) {
+                                draft = it
+                                sendError = null
+                            }
+                        },
+                        onSend = ::sendChat,
+                        onToggleFollow = ::toggleFollow,
+                        onFocusChanged = { rightPaneFocused = it },
+                        session = session,
+                        singleScreen = true,
+                        onMenuClick = {
+                            singleMenuOpen = true
+                            singleMenuTab = 0
+                        },
+                    )
+                }
+
+                if (!singleFullscreen) {
+                    Column(
+                        modifier = Modifier
+                            .offset(y = videoHeight)
+                            .width(leftWidth)
+                            .height((totalHeight - videoHeight).coerceAtLeast(0.dp))
+                            .background(LiveBg),
+                    ) {
+                        Text(
+                            text = detail?.title?.ifBlank { ui.title } ?: ui.title,
+                            color = LiveTextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(
+                                start = 12.dp,
+                                end = 12.dp,
+                                top = 10.dp,
+                                bottom = 4.dp,
+                            ),
+                        )
+                        Box(Modifier.weight(1f)) {
+                            LiveInfoTab(
+                                detail = detail,
+                                isLoading = ui.isLoading,
+                                loggedIn = loggedIn,
+                                isFollowed = isFollowed,
+                                followBusy = followBusy,
+                                followError = followError,
+                                onToggleFollow = ::toggleFollow,
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = if (singleFullscreen) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier.width(leftWidth).height(videoHeight)
+                    },
+                ) {
+                    PlayerVideoLayer(
+                        controller = controller,
+                        playerViewModel = vm,
+                        modifier = Modifier.fillMaxSize(),
+                        // Live danmaku also derives its font from the viewport
+                        // height; rebuild the overlay when split <-> fullscreen.
+                        danmakuLayoutKey = singleFullscreen,
+                    )
+                    // Live has no console play-button spinner in single-screen;
+                    // without this the panel stays black while the room and HLS
+                    // playurl are connecting.
+                    val liveError = ui.error ?: playback.error
+                    val connecting = ui.isLoading ||
+                        (playback.isBuffering && !playback.hasRenderedFrame)
+                    SinglePlayerLoadingOverlay(
+                        visible = liveError != null || connecting,
+                        message = when {
+                            liveError != null -> "直播加载失败"
+                            ui.isLoading -> "正在加载直播…"
+                            else -> "直播缓冲中…"
+                        },
+                        detail = liveError,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    SinglePlayerChrome(
+                        playback = playback,
+                        title = detail?.title?.ifBlank { ui.title } ?: ui.title,
+                        subtitle = listOfNotNull(
+                            detail?.anchorName?.takeIf { it.isNotBlank() },
+                            detail?.displayArea?.takeIf { it.isNotBlank() },
+                        ).joinToString(" · "),
+                        isLive = true,
+                        qualityLabel = ui.currentQuality?.description ?: "原画",
+                        speedLabel = "",
+                        danmakuEnabled = ui.liveDanmakuEnabled,
+                        subtitleEnabled = false,
+                        subtitleAvailable = false,
+                        brightness = gestureBrightness,
+                        fullscreen = singleFullscreen,
+                        onToggleFullscreen = {
+                            singleMenuOpen = false
+                            singleFullscreen = !singleFullscreen
+                        },
+                        actions = SinglePlayerChromeActions(
+                            onBack = {
+                                if (singleFullscreen) singleFullscreen = false else leave()
+                            },
+                            onTogglePlay = { controller.togglePlay() },
+                            onSeek = {},
+                            onToggleDanmaku = { vm.toggleLiveDanmaku() },
+                            onOpenDanmakuMenu = {
+                                singleMenuOpen = true
+                                singleMenuTab = 1
+                            },
+                            onToggleSubtitle = {},
+                            onOpenSubtitleMenu = {},
+                            onQuality = {
+                                qualityOpener = null
+                                session.openOverlay(DuoOverlay.QUALITY)
+                            },
+                            onSpeed = {},
+                            onOpenMenu = {
+                                singleMenuOpen = true
+                                singleMenuTab = 0
+                            },
+                            onRefresh = { vm.refreshLive() },
+                            onBrightness = { value ->
+                                gestureBrightness = value
+                                applyWindowBrightness(hostWindow, value)
+                            },
+                            onVolume = { value -> controller.setVolume(value) },
+                        ),
+                    )
+                }
+
+                CompositionLocalProvider(LocalDuoChoiceController provides singleMenuChoice) {
+                    SinglePlayerMenuPanel(
+                        visible = singleMenuOpen,
+                        isLive = true,
+                        tab = singleMenuTab,
+                        onTab = { singleMenuTab = it },
+                        onClose = { singleMenuOpen = false },
+                        hudStyle = singleFullscreen,
+                        modifier = if (singleFullscreen) {
+                            Modifier
+                                .align(Alignment.CenterEnd)
+                                .width(rightWidth)
+                                .fillMaxHeight()
+                        } else {
+                            Modifier
+                                .offset(x = leftWidth)
+                                .width(rightWidth)
+                                .fillMaxHeight()
+                        },
+                    ) {
+                        when (singleMenuTab) {
+                            0 -> {
+                                SingleMenuActionRow(
+                                    label = "清晰度",
+                                    value = ui.currentQuality?.description ?: "原画",
+                                    chevron = true,
+                                    hudStyle = singleFullscreen,
+                                    onClick = {
+                                        qualityOpener = null
+                                        session.openOverlay(DuoOverlay.QUALITY)
+                                    },
+                                )
+                                SingleMenuActionRow(
+                                    label = "音量",
+                                    value = "${(playback.volume * 100).toInt()}%",
+                                    chevron = true,
+                                    hudStyle = singleFullscreen,
+                                    onClick = {
+                                        volumeOpener = null
+                                        session.openOverlay(DuoOverlay.VOLUME)
+                                    },
+                                )
+                                SingleMenuActionRow(
+                                    label = "刷新直播",
+                                    value = "回到直播边缘",
+                                    chevron = true,
+                                    hudStyle = singleFullscreen,
+                                    onClick = { vm.refreshLive() },
+                                )
+                                SingleMenuSwitchRow(
+                                    label = if (playback.isPlaying) "播放中" else "已暂停",
+                                    checked = playback.isPlaying,
+                                    hudStyle = singleFullscreen,
+                                    onToggle = { controller.togglePlay() },
+                                )
+                            }
+
+                            1 -> {
+                                SingleMenuSwitchRow(
+                                    label = "显示弹幕",
+                                    checked = ui.liveDanmakuEnabled,
+                                    hudStyle = singleFullscreen,
+                                    onToggle = { vm.toggleLiveDanmaku() },
+                                )
+                                SingleMenuChoiceRow(
+                                    label = "不透明度",
+                                    value = "${(ui.liveDanmakuOpacity * 100).toInt()}%",
+                                    options = liveDanmakuOpacityOptions.map { value ->
+                                        DuoChoiceOption(
+                                            label = "${(value * 100).toInt()}%",
+                                            selected = kotlin.math.abs(
+                                                value - ui.liveDanmakuOpacity
+                                            ) < 0.01f,
+                                        )
+                                    },
+                                    hudStyle = singleFullscreen,
+                                    onSelect = { index ->
+                                        vm.setLiveDanmakuOpacity(
+                                            liveDanmakuOpacityOptions[index]
+                                        )
+                                    },
+                                )
+                                SingleMenuChoiceRow(
+                                    label = "字号",
+                                    value = liveDanmakuSizeLabel(ui.liveDanmakuTextSize),
+                                    options = liveDanmakuSizeOptions.map { value ->
+                                        DuoChoiceOption(
+                                            label = liveDanmakuSizeLabel(value),
+                                            selected = kotlin.math.abs(
+                                                value - ui.liveDanmakuTextSize
+                                            ) < 0.01f,
+                                        )
+                                    },
+                                    hudStyle = singleFullscreen,
+                                    onSelect = { index ->
+                                        vm.setLiveDanmakuTextSize(
+                                            liveDanmakuSizeOptions[index]
+                                        )
+                                    },
+                                )
+                                SingleMenuChoiceRow(
+                                    label = "弹幕速度",
+                                    value = liveDanmakuSpeedLabel(ui.liveDanmakuSpeed),
+                                    options = liveDanmakuSpeedOptions.map { value ->
+                                        DuoChoiceOption(
+                                            label = liveDanmakuSpeedLabel(value),
+                                            selected = kotlin.math.abs(
+                                                value - ui.liveDanmakuSpeed
+                                            ) < 0.01f,
+                                        )
+                                    },
+                                    hudStyle = singleFullscreen,
+                                    onSelect = { index ->
+                                        vm.setLiveDanmakuSpeed(
+                                            liveDanmakuSpeedOptions[index]
+                                        )
+                                    },
+                                )
+                                SingleMenuChoiceRow(
+                                    label = "显示区域",
+                                    value = liveDanmakuAreaLabel(ui.liveDanmakuArea),
+                                    options = liveDanmakuAreaOptions.map { value ->
+                                        DuoChoiceOption(
+                                            label = liveDanmakuAreaLabel(value),
+                                            selected = kotlin.math.abs(
+                                                value - ui.liveDanmakuArea
+                                            ) < 0.01f,
+                                        )
+                                    },
+                                    hudStyle = singleFullscreen,
+                                    onSelect = { index ->
+                                        vm.setLiveDanmakuArea(
+                                            liveDanmakuAreaOptions[index]
+                                        )
+                                    },
+                                )
+                            }
+
+                            else -> {
+                                SingleMenuActionRow(
+                                    label = "分享直播间",
+                                    value = "复制直播间链接",
+                                    chevron = true,
+                                    hudStyle = singleFullscreen,
+                                    onClick = {
+                                        val manager = context.getSystemService(
+                                            Context.CLIPBOARD_SERVICE
+                                        ) as ClipboardManager
+                                        manager.setPrimaryClip(
+                                            ClipData.newPlainText(
+                                                "直播间",
+                                                "https://live.bilibili.com/$roomId",
+                                            )
+                                        )
+                                        Toast.makeText(
+                                            context,
+                                            "直播间链接已复制",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                )
+                                SingleMenuSectionLabel(
+                                    text = "弹幕设置在上方「弹幕」标签页",
+                                    hudStyle = singleFullscreen,
+                                )
+                            }
+                        }
+                    }
+                }
+                DuoChoiceHost(singleMenuChoice, hudStyle = singleFullscreen)
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -483,77 +908,81 @@ fun LiveConsoleScreen(
                 }
             },
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            LiveLeftPane(
-                ui = ui,
-                isPlaying = playback.isPlaying,
-                isBuffering = playback.isBuffering,
-                volume = playback.volume,
-                error = ui.error ?: playback.error,
-                playFocus = playFocus,
-                refreshFocus = refreshFocus,
-                qualityFocus = qualityFocus,
-                volumeFocus = volumeFocus,
-                tabFocus = tabFocus,
-                selectedTab = selectedTab,
-                onBack = ::leave,
-                onTogglePlay = { controller.togglePlay() },
-                onRefresh = { vm.refreshLive() },
-                onQuality = {
-                    qualityOpener = qualityFocus
-                    session.openOverlay(DuoOverlay.QUALITY)
-                },
-                onVolume = {
-                    volumeOpener = volumeFocus
-                    session.openOverlay(DuoOverlay.VOLUME)
-                },
-                onToggleDanmaku = { vm.toggleLiveDanmaku() },
-                danmakuSettingsFocus = danmakuSettingsFocus,
-                onDanmakuSettings = {
-                    danmakuSettingsOpener = danmakuSettingsFocus
-                    session.openOverlay(DuoOverlay.LIVE_DANMAKU_SETTINGS)
-                },
-                onRetry = { vm.refreshLive() },
-            )
+        if (singleScreen) {
+            SingleLiveBody(Modifier.fillMaxSize())
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                LiveLeftPane(
+                    ui = ui,
+                    isPlaying = playback.isPlaying,
+                    isBuffering = playback.isBuffering,
+                    volume = playback.volume,
+                    error = ui.error ?: playback.error,
+                    playFocus = playFocus,
+                    refreshFocus = refreshFocus,
+                    qualityFocus = qualityFocus,
+                    volumeFocus = volumeFocus,
+                    tabFocus = tabFocus,
+                    selectedTab = selectedTab,
+                    onBack = ::leave,
+                    onTogglePlay = { controller.togglePlay() },
+                    onRefresh = { vm.refreshLive() },
+                    onQuality = {
+                        qualityOpener = qualityFocus
+                        session.openOverlay(DuoOverlay.QUALITY)
+                    },
+                    onVolume = {
+                        volumeOpener = volumeFocus
+                        session.openOverlay(DuoOverlay.VOLUME)
+                    },
+                    onToggleDanmaku = { vm.toggleLiveDanmaku() },
+                    danmakuSettingsFocus = danmakuSettingsFocus,
+                    onDanmakuSettings = {
+                        danmakuSettingsOpener = danmakuSettingsFocus
+                        session.openOverlay(DuoOverlay.LIVE_DANMAKU_SETTINGS)
+                    },
+                    onRetry = { vm.refreshLive() },
+                )
 
-            LiveRightPane(
-                selectedTab = selectedTab,
-                unread = unread,
-                detail = detail,
-                isLoading = ui.isLoading,
-                chatState = chatState,
-                messages = visibleMessages,
-                chatListState = chatListState,
-                chatEnterToken = chatEnterToken,
-                draft = draft,
-                sending = sending,
-                sendError = sendError,
-                loggedIn = loggedIn,
-                isFollowed = isFollowed,
-                followBusy = followBusy,
-                followError = followError,
-                tabFocus = tabFocus,
-                playFocus = playFocus,
-                onTab = { tab ->
-                    selectedTab = tab
-                    keyboard?.hide()
-                },
-                onDraft = {
-                    if (liveChatLength(it) <= LIVE_CHAT_MAX_LENGTH) {
-                        draft = it
-                        sendError = null
-                    }
-                },
-                onSend = ::sendChat,
-                onToggleFollow = ::toggleFollow,
-                onFocusChanged = { rightPaneFocused = it },
-                session = session,
-            )
+                LiveRightPane(
+                    selectedTab = selectedTab,
+                    unread = unread,
+                    detail = detail,
+                    isLoading = ui.isLoading,
+                    chatState = chatState,
+                    messages = visibleMessages,
+                    chatListState = chatListState,
+                    chatEnterToken = chatEnterToken,
+                    draft = draft,
+                    sending = sending,
+                    sendError = sendError,
+                    loggedIn = loggedIn,
+                    isFollowed = isFollowed,
+                    followBusy = followBusy,
+                    followError = followError,
+                    tabFocus = tabFocus,
+                    playFocus = playFocus,
+                    onTab = { tab ->
+                        selectedTab = tab
+                        keyboard?.hide()
+                    },
+                    onDraft = {
+                        if (liveChatLength(it) <= LIVE_CHAT_MAX_LENGTH) {
+                            draft = it
+                            sendError = null
+                        }
+                    },
+                    onSend = ::sendChat,
+                    onToggleFollow = ::toggleFollow,
+                    onFocusChanged = { rightPaneFocused = it },
+                    session = session,
+                )
+            }
         }
 
         if (overlay == DuoOverlay.QUALITY) {
@@ -563,6 +992,7 @@ fun LiveConsoleScreen(
                 selectedIndex = selectedIndex,
                 selectedFocus = qualityRowFocus,
                 closeFocus = qualityCloseFocus,
+                hudStyle = singleScreen && singleFullscreen,
                 onDismiss = { session.closeOverlay() },
                 onSelect = { quality ->
                     session.closeOverlay()
@@ -591,6 +1021,7 @@ fun LiveConsoleScreen(
                     session.closeOverlay()
                 },
                 onDismiss = { session.closeOverlay() },
+                hudStyle = singleScreen && singleFullscreen,
             )
         }
 
@@ -600,6 +1031,7 @@ fun LiveConsoleScreen(
                 firstFocus = danmakuSettingsFirstFocus,
                 closeFocus = danmakuSettingsCloseFocus,
                 choiceController = liveDanmakuChoice,
+                hudStyle = singleScreen && singleFullscreen,
                 onDismiss = { session.closeOverlay() },
                 onToggleEnabled = { vm.setLiveDanmakuEnabled(!ui.liveDanmakuEnabled) },
                 onOpacity = { vm.setLiveDanmakuOpacity(it) },
@@ -901,6 +1333,8 @@ private fun RowScope.LiveRightPane(
     onToggleFollow: () -> Unit,
     onFocusChanged: (Boolean) -> Unit,
     session: DuoSessionViewModel,
+    singleScreen: Boolean = false,
+    onMenuClick: (() -> Unit)? = null,
 ) {
     val tabUp = Modifier.focusProperties { up = playFocus }
     Column(
@@ -908,15 +1342,25 @@ private fun RowScope.LiveRightPane(
             .weight(1f)
             .fillMaxHeight()
             .onFocusChanged { onFocusChanged(it.hasFocus) }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(
+                if (singleScreen) RoundedCornerShape(0.dp)
+                else RoundedCornerShape(12.dp)
+            )
             .background(LiveSurface)
-            .border(1.dp, LiveDivider, RoundedCornerShape(12.dp)),
+            .then(
+                if (singleScreen) Modifier
+                else Modifier.border(1.dp, LiveDivider, RoundedCornerShape(12.dp))
+            ),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(46.dp)
-                .padding(start = 12.dp, top = 10.dp, end = 12.dp),
+                .padding(
+                    start = 12.dp,
+                    top = 10.dp,
+                    end = if (singleScreen) 8.dp else 12.dp,
+                ),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
@@ -928,18 +1372,40 @@ private fun RowScope.LiveRightPane(
                 focusRequester = tabFocus[CHAT_TAB],
                 onClick = { onTab(CHAT_TAB) },
             )
-            LiveTab(
-                text = "直播信息",
-                selected = selectedTab == INFO_TAB,
-                modifier = tabUp,
-                focusRequester = tabFocus[INFO_TAB],
-                onClick = { onTab(INFO_TAB) },
-            )
+            if (singleScreen) {
+                Spacer(Modifier.weight(1f))
+                if (onMenuClick != null) SingleTabMenuButton(onClick = onMenuClick)
+            } else {
+                LiveTab(
+                    text = "直播信息",
+                    selected = selectedTab == INFO_TAB,
+                    modifier = tabUp,
+                    focusRequester = tabFocus[INFO_TAB],
+                    onClick = { onTab(INFO_TAB) },
+                )
+            }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(LiveDivider))
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (selectedTab) {
+            if (singleScreen) {
+                // Single-screen keeps the info column on the left, so the right
+                // pane always shows chat.
+                LiveChatTab(
+                    messages = messages,
+                    chatState = chatState,
+                    listState = chatListState,
+                    enterToken = chatEnterToken,
+                    draft = draft,
+                    sending = sending,
+                    sendError = sendError,
+                    loggedIn = loggedIn,
+                    onDraft = onDraft,
+                    onSend = onSend,
+                    playFocus = playFocus,
+                    session = session,
+                )
+            } else when (selectedTab) {
                 CHAT_TAB -> LiveChatTab(
                     messages = messages,
                     chatState = chatState,
@@ -1899,6 +2365,7 @@ private fun LiveDanmakuSettingsOverlay(
     firstFocus: FocusRequester,
     closeFocus: FocusRequester,
     choiceController: DuoChoiceController,
+    hudStyle: Boolean = false,
     onDismiss: () -> Unit,
     onToggleEnabled: () -> Unit,
     onOpacity: (Float) -> Unit,
@@ -1907,11 +2374,14 @@ private fun LiveDanmakuSettingsOverlay(
     onArea: (Float) -> Unit,
 ) {
     val gamepadStyle by GamepadStyleStore.style.collectAsState()
-    CompositionLocalProvider(LocalDuoChoiceController provides choiceController) {
+    CompositionLocalProvider(
+        LocalDuoChoiceController provides choiceController,
+        LocalLiveHud provides hudStyle,
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.72f))
+            .background(Color.Black.copy(alpha = if (hudStyle) 0.42f else 0.72f))
             .pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }) },
         contentAlignment = Alignment.Center,
     ) {
@@ -2014,7 +2484,7 @@ private fun LiveDanmakuSettingsOverlay(
             )
         }
     }
-    DuoChoiceHost(choiceController)
+    DuoChoiceHost(choiceController, hudStyle = hudStyle)
     }
 }
 
@@ -2072,13 +2542,15 @@ private fun LiveQualityOverlay(
     selectedIndex: Int,
     selectedFocus: FocusRequester,
     closeFocus: FocusRequester,
+    hudStyle: Boolean = false,
     onDismiss: () -> Unit,
     onSelect: (QualityOption) -> Unit,
 ) {
+    CompositionLocalProvider(LocalLiveHud provides hudStyle) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.72f))
+            .background(Color.Black.copy(alpha = if (hudStyle) 0.42f else 0.72f))
             .pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }) },
         contentAlignment = Alignment.Center,
     ) {
@@ -2128,6 +2600,7 @@ private fun LiveQualityOverlay(
                 }
             }
         }
+    }
     }
 }
 

@@ -10,28 +10,30 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.0--rc64-FB7299">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.0--rc65-FB7299">
   <img alt="status" src="https://img.shields.io/badge/status-test%20build-orange">
   <img alt="Android" src="https://img.shields.io/badge/Android-24%2B-3DDC84?logo=android&logoColor=white">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-1.9.23-7F52FF?logo=kotlin&logoColor=white">
   <img alt="Compose" src="https://img.shields.io/badge/Jetpack%20Compose-2024.04-4285F4?logo=jetpackcompose&logoColor=white">
   <img alt="Media3" src="https://img.shields.io/badge/Media3-1.4.1-FF6D00">
-  <img alt="tests" src="https://img.shields.io/badge/tests-308%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/tests-314%20passing-brightgreen">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
 </p>
 
 上屏只负责视频画面，下屏用一块 `Presentation` 承载完整 UI；手柄和触摸共用同一棵
 Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，也没有上屏 OSD。
 
-> 当前版本：**0.2.0-rc64**（versionCode 65，第十版测试版）
-> 下载：https://github.com/0sour/bili-duo/releases/tag/v0.2.0-rc64
+> 当前版本：**0.2.0-rc65**（versionCode 66，第十一版测试版）
+> 下载：https://github.com/0sour/bili-duo/releases/tag/v0.2.0-rc65
 > 国内下载站：https://bili-duo.sourden.xyz/
-> 状态：功能完整的 **测试版**，308 个单元测试通过；rc64 新增**消息中心**
-> （个人页入口，回复/@/赞三类 + 未读数）和**新番时间表**（番剧/影视页头入口，
-> 定位今天、返回回到打开的剧集），并修复个人页返回时焦点先闪「观看历史」、
-> 直播关注头像退出焦点错位、视频弹幕描边开关与首次不生效、评论多图缩略图叠环；
-> 播放页「合集」改为带封面的卡片并保留序号。rc63 的 DFM 弹幕引擎及 rc50–rc63
-> 的上下屏交换、番剧/影视索引、音轨/HDR/4K、追番追剧、视频合集与弹幕过滤继续保留。
+> 状态：功能完整的 **测试版**，314 个单元测试通过；rc65 新增**单屏模式**：
+> 视频/PGC/直播可在上屏或下屏单屏运行，另一块屏留给桌面或游戏；播放页分栏
+> 视频 + 评论/分P/推荐，全屏 HUD 与右侧滑出菜单，触摸手势（双击暂停、左右滑动
+> 进度、竖滑亮度/音量、长按倍速）与单屏直播控制台；个人页新增「交换上下屏 /
+> 单屏模式 / 单屏屏幕」同行按钮，启动器新增两个单屏快捷方式；下屏单屏用前台
+> 服务保活、Activity 主动让出上屏。rc64 的消息中心、新番时间表与 rc63 的 DFM
+> 弹幕引擎及 rc50–rc64 的上下屏交换、番剧/影视索引、音轨/HDR/4K、追番追剧、
+> 视频合集与弹幕过滤继续保留。
 
 ## 界面预览
 
@@ -345,6 +347,14 @@ Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，
     「有/无描边」并修复首次描边不生效；评论多图缩略图间距/宽度；播放页「合集」
     改为带封面/播放数/时长卡片并保留 1、2、3 序号。308 单测通过；Duo 复测无
     明显 bug。
+  - rc65 第十一版测试版：新增**单屏模式**，视频/PGC/直播可选择只在上屏或
+    只在下屏运行，另一块屏留给桌面/游戏；播放页为「分栏视频 + 评论/分P/推荐」，
+    全屏 HUD、右侧滑出菜单与触摸手势（单击 HUD、双击暂停、左右滑动进度、
+    竖滑亮度/音量、长按倍速），直播同步单击/双击/亮度/音量并提供暂停键右侧
+    小刷新键；分栏↔全屏弹幕字号自动切换，无需手动关开；单屏直播显示
+    「正在加载直播…/直播缓冲中…」；个人页新增「交换上下屏 / 单屏模式 /
+    单屏屏幕」同行按钮，启动器新增两个单屏快捷方式；下屏单屏用前台服务保活、
+    Activity 主动让出上屏。314 单测通过；Duo 复测通过。
   - 登录、个人中心、历史/收藏/关注只读浏览；弹幕发送→撤回闭环。
 
 ### 未实现（代码层面）
@@ -353,8 +363,11 @@ Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，
   payload、图片上传与更完整的发布 UI，暂不纳入本 RC）。
 - **PGC 大会员 / 付费集**：选集已显示 badge、试看与大会员提示；没有内嵌购买/
   开通引导。
-- **单屏直播 / PGC**：目标设备始终双屏；无下屏时 VOD 走旧 `PlayerScreen`，
-  直播/PGC 显示「此内容需要下屏控制台」提示，不进入播放。**非本 RC 目标**。
+- **单屏手柄映射**：rc65 的单屏模式以触摸为主，未把 D-pad/ABXY 映射到
+  分栏 HUD；外接手柄仍可在单屏浏览页使用，播放页请用手指操作。
+- **无第二屏的单屏 UI**：rc65 的单屏模式面向 Duo 这类双屏设备（上屏或下屏
+  任选一块运行），并保留旧 `PlayerScreen` 作为无第二屏时的兜底；单屏专用
+  控制台优先走新 UI。
 
 ### 待验证（已实现，缺真机/账号验证）
 

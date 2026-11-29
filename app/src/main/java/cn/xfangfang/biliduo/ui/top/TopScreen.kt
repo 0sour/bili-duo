@@ -107,6 +107,47 @@ fun TopScreenHost(
 ) {
     val playback by controller.state.collectAsState()
     val topState by viewModel.state.collectAsState()
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        PlayerVideoLayer(
+            controller = controller,
+            playerViewModel = playerViewModel,
+            modifier = Modifier.fillMaxSize(),
+        )
+        AnimatedVisibility(
+            visible = !playback.hasRenderedFrame || topState.mode == TopScreenMode.DYNAMIC,
+            enter = fadeIn(animationSpec = tween(140)),
+            exit = fadeOut(animationSpec = tween(220)),
+        ) {
+            TopReadOnlyLayer(
+                state = topState,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/**
+ * The video surface plus every read-only overlay (danmaku, subtitles, live
+ * delay badge). Shared by the top display and the single-screen player, so
+ * there is exactly one PlayerView for the one shared ExoPlayer.
+ */
+@Composable
+fun PlayerVideoLayer(
+    controller: PlayerController,
+    playerViewModel: PlayerViewModel,
+    modifier: Modifier = Modifier,
+    /** Single-screen chrome reserves the bottom strip; lift subtitles above it. */
+    subtitleBottomExtraDp: Int = 0,
+    /**
+     * Changes when the video bounds change shape (single-screen split <->
+     * fullscreen). Both danmaku renderers derive their base font from the
+     * viewport height, so the overlay must be rebuilt to remap/clear with the
+     * new size; otherwise the font only updates after toggling danmaku.
+     */
+    danmakuLayoutKey: Any? = null,
+) {
+    val playback by controller.state.collectAsState()
     val playerUi by playerViewModel.uiState.collectAsState()
     val liveChat by LiveChatStore.snapshot.collectAsState()
 
@@ -134,7 +175,7 @@ fun TopScreenHost(
         if (playback.hasRenderedFrame) playerViewModel.ensureDanmakuLoaded()
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(modifier.background(Color.Black)) {
         TopPlayerSurface(controller, Modifier.fillMaxSize())
         // Compose after the first frame, not on the idle/preview screen: the
         // PlayerView's surface must already exist on the Duo before the
@@ -162,6 +203,10 @@ fun TopScreenHost(
                     playerUi.danmakuShowTop,
                     playerUi.danmakuShowBottom,
                     playerUi.danmakuBlockedUidHashes,
+                    // Split <-> fullscreen changes the viewport height, which
+                    // is the basis for the danmaku font; rebuild the AndroidView
+                    // so the new size is used immediately.
+                    danmakuLayoutKey,
                 ) {
                     DfmDanmakuOverlay(
                         player = controller.player,
@@ -197,6 +242,9 @@ fun TopScreenHost(
                 // max-on-screen controls, and VOD filters should not leak here.
                 blockedWords = emptySet(),
                 maxOnScreen = 0,
+                // Clear existing nodes (without replaying old messages) when the
+                // split/fullscreen viewport changes; font is size-derived.
+                layoutKey = danmakuLayoutKey,
             )
             if (liveDelayMs >= LIVE_DELAY_WARN_MS) {
                 LiveDelayBadge(
@@ -217,17 +265,7 @@ fun TopScreenHost(
                 cues = playerUi.subtitleCues,
                 textSizeSp = playerUi.subtitleTextSizeSp,
                 backgroundAlpha = playerUi.subtitleBackgroundAlpha,
-                bottomPaddingDp = playerUi.subtitleBottomPaddingDp,
-            )
-        }
-        AnimatedVisibility(
-            visible = !playback.hasRenderedFrame || topState.mode == TopScreenMode.DYNAMIC,
-            enter = fadeIn(animationSpec = tween(140)),
-            exit = fadeOut(animationSpec = tween(220)),
-        ) {
-            TopReadOnlyLayer(
-                state = topState,
-                modifier = Modifier.fillMaxSize(),
+                bottomPaddingDp = playerUi.subtitleBottomPaddingDp + subtitleBottomExtraDp,
             )
         }
     }
@@ -356,6 +394,7 @@ private fun LiveDanmakuOverlay(
     area: Float,
     blockedWords: Set<String>,
     maxOnScreen: Int,
+    layoutKey: Any? = null,
 ) {
     AndroidView(
         factory = { context -> LiveDanmakuView(context) },
@@ -370,6 +409,7 @@ private fun LiveDanmakuOverlay(
                 area = area,
                 blockedWords = blockedWords,
                 maxOnScreen = maxOnScreen,
+                layoutKey = layoutKey,
             )
         },
         modifier = Modifier.fillMaxSize(),

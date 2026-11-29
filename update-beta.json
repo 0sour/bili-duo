@@ -1,21 +1,21 @@
 {
-  "versionCode": 65,
-  "versionName": "0.2.0-rc64",
-  "tag": "v0.2.0-rc64",
+  "versionCode": 66,
+  "versionName": "0.2.0-rc65",
+  "tag": "v0.2.0-rc65",
   "downloads": [
     {
       "name": "cn",
-      "url": "https://bili-duo.sourden.xyz/releases/bili-duo-0.2.0-rc64-release.apk"
+      "url": "https://bili-duo.sourden.xyz/releases/bili-duo-0.2.0-rc65-release.apk"
     },
     {
       "name": "github",
-      "url": "https://github.com/0sour/bili-duo/releases/download/v0.2.0-rc64/bili-duo-0.2.0-rc64-release.apk"
+      "url": "https://github.com/0sour/bili-duo/releases/download/v0.2.0-rc65/bili-duo-0.2.0-rc65-release.apk"
     }
   ],
-  "size": 4582136,
-  "sha256": "e1bc7dc26c3e6cf08274e2e4ea3d32196c95295a48de5a4d1d2f967183c03316",
-  "notes": "· 新增「消息中心」：个人页「消息」行进入，回复我的/@我的/收到的赞三类，未读数胶囊；确认键打开对应视频\n· 新增「新番时间表」：番剧/影视页头入口，打开定位今天并聚焦之后首个更新；从播放页返回回到刚才的剧集\n· 个人页从二级页返回时焦点直接回到入口行，不再先闪「观看历史」、菜单不再滚回顶部\n· 直播：从「关注的主播」头像进入直播间，退出时焦点回到该头像\n· 视频弹幕新增「有/无描边」设置；修复首次播放描边宽度近似 0、需要打开菜单才生效\n· 评论多图缩略图间距加大并限制宽度，焦点环不再压到相邻图片\n· 播放页「合集」改为带封面/播放数/时长的卡片，保留 1、2、3 序号徽章\n· 308 单测通过；rc64 release 可覆盖安装 rc63（同 release key）",
-  "publishedAt": "2026-11-26T09:29:16Z",
+  "size": 4635684,
+  "sha256": "f6b9675cfe1d52d5328f32192508520d5a1c69db02565fbccda4a3e5f7ceb758",
+  "notes": "· 新增「单屏模式」：视频/PGC/直播可选择只在上屏或只在下屏运行，另一块屏留给桌面或游戏；个人页「交换上下屏 / 单屏模式 / 单屏屏幕」同行按钮切换，启动器长按新增两个单屏快捷方式\n· 单屏播放页：左侧视频 + 标题/简介，右侧评论/分P/推荐（直播为直播评论）；点击菜单按钮滑出「视频/弹幕/更多」面板，支持全屏 HUD 与进度、清晰度、倍速、弹幕、字幕\n· 单屏触摸手势：单击显示/隐藏 HUD、双击任意位置播放/暂停、左右滑动调整进度（显示目标时间）、左半竖滑亮度、右半竖滑音量、长按 0.5x/2x；直播同步单击/双击/亮度/音量，快进与倍速不生效\n· 单屏直播：首次进入显示「正在加载直播…」与「直播缓冲中…」，首帧后自动消失；分栏和全屏 HUD 的暂停键右侧新增小刷新图标\n· 视频与直播弹幕字号随分栏/全屏自动切换，不再需要手动关开弹幕\n· 下屏单屏时 Activity 主动让出上屏并由前台服务保活，上屏可正常启动桌面/游戏；下屏系统返回按 overlay→菜单→全屏→页面 逐级退出\n· 双屏模式、上下屏交换、搜索/动态/个人页与原有播放控制台保持原行为；314 单测通过；rc65 release 可覆盖安装 rc64（同 release key）",
+  "publishedAt": "2026-11-29T10:34:59Z",
   "minSdk": 24,
   "channel": "beta"
 }

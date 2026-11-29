@@ -114,7 +114,7 @@ private fun restoreChoiceFocus(target: FocusRequester?, scope: CoroutineScope) {
  * owns B handling and must call [dismissDuoChoice] from its back interceptor.
  */
 @Composable
-fun DuoChoiceHost(controller: DuoChoiceController) {
+fun DuoChoiceHost(controller: DuoChoiceController, hudStyle: Boolean = false) {
     // Keep the scope alive across dismissal: the focus-restore coroutine is
     // launched from the selection callback, which also removes the popup.
     // Creating the scope after the early return below cancelled that coroutine.
@@ -122,6 +122,7 @@ fun DuoChoiceHost(controller: DuoChoiceController) {
     val request = controller.request ?: return
     DuoChoiceOverlay(
         request = request,
+        hudStyle = hudStyle,
         onSelect = { index ->
             val current = controller.dismiss() ?: return@DuoChoiceOverlay
             current.onSelect(index)
@@ -139,6 +140,7 @@ fun DuoChoiceOverlay(
     request: DuoChoiceRequest,
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit,
+    hudStyle: Boolean = false,
 ) {
     val options = request.options
     val selectedIndex = options.indexOfFirst { it.selected }.coerceAtLeast(0)
@@ -148,6 +150,16 @@ fun DuoChoiceOverlay(
     val focusers = remember(request) { List(options.size) { FocusRequester() } }
     val colors = DuoTheme.colors
     val gamepadStyle by GamepadStyleStore.style.collectAsState()
+    val cardColor = if (hudStyle) Color.Black.copy(alpha = 0.92f) else colors.surface1
+    val titleColor = if (hudStyle) Color.White else colors.text
+    val hintColor = if (hudStyle) Color.White.copy(alpha = 0.6f) else colors.tertiary
+    val selectedRowColor = if (hudStyle) {
+        Color.White.copy(alpha = 0.14f)
+    } else {
+        colors.pink.copy(alpha = 0.14f)
+    }
+    val selectedTextColor = if (hudStyle) Color.White else colors.pinkInk
+    val emptyTextColor = if (hudStyle) Color.White.copy(alpha = 0.65f) else colors.secondary
 
     LaunchedEffect(request) {
         if (options.isEmpty()) return@LaunchedEffect
@@ -164,7 +176,13 @@ fun DuoChoiceOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.58f))
+            .background(
+                if (hudStyle) {
+                    Color.Black.copy(alpha = 0.42f)
+                } else {
+                    Color.Black.copy(alpha = 0.58f)
+                }
+            )
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
@@ -193,7 +211,7 @@ fun DuoChoiceOverlay(
                 .fillMaxWidth(0.82f)
                 .heightIn(max = 420.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(colors.surface1)
+                .background(cardColor)
                 .padding(horizontal = 12.dp, vertical = 12.dp),
         ) {
             Row(
@@ -202,14 +220,14 @@ fun DuoChoiceOverlay(
             ) {
                 Text(
                     text = request.title,
-                    color = colors.text,
+                    color = titleColor,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "${gamepadStyle.backLabel} 关闭",
-                    color = colors.tertiary,
+                    text = if (hudStyle) "点空白关闭" else "${gamepadStyle.backLabel} 关闭",
+                    color = hintColor,
                     fontSize = 10.sp,
                 )
             }
@@ -217,7 +235,7 @@ fun DuoChoiceOverlay(
             if (options.isEmpty()) {
                 Text(
                     text = "暂无可选项",
-                    color = colors.secondary,
+                    color = emptyTextColor,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
                 )
@@ -243,7 +261,7 @@ fun DuoChoiceOverlay(
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(
                                     if (option.selected) {
-                                        colors.pink.copy(alpha = 0.14f)
+                                        selectedRowColor
                                     } else {
                                         Color.Transparent
                                     }
@@ -255,7 +273,7 @@ fun DuoChoiceOverlay(
                         ) {
                             Text(
                                 text = option.label,
-                                color = if (option.selected) colors.pinkInk else colors.text,
+                                color = if (option.selected) selectedTextColor else titleColor,
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -268,7 +286,7 @@ fun DuoChoiceOverlay(
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = colors.pinkInk,
+                                    tint = selectedTextColor,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }

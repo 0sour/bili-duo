@@ -33,6 +33,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import cn.xfangfang.biliduo.ui.duo.LocalDuoHostWindow
 import cn.xfangfang.biliduo.ui.theme.BilibiliPureTheme
 import cn.xfangfang.biliduo.ui.theme.rememberDuoDarkTheme
 
@@ -61,6 +62,7 @@ class SecondScreenPresentation(
     private val savedState = SavedStateRegistryController.create(this)
     private var composeView: ComposeView? = null
     private var lastBackAt = 0L
+    private var activityBackDispatcher = false
 
     private val backInvokedCallback: OnBackInvokedCallback? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -81,6 +83,15 @@ class SecondScreenPresentation(
      * window non-focusable so hardware keys keep going to the Activity (which
      * now owns the UI) instead of being captured by an inert video window.
      */
+    /**
+     * Single-screen bottom mode: route system Back through the Activity
+     * dispatcher so the Compose BackHandlers living in this Presentation run in
+     * their normal order. Dual-screen keeps the console's own back pipeline.
+     */
+    fun setActivityBackDispatcher(value: Boolean) {
+        activityBackDispatcher = value
+    }
+
     fun setInteractive(interactive: Boolean) {
         val window = window ?: return
         if (interactive) {
@@ -113,7 +124,11 @@ class SecondScreenPresentation(
         val now = SystemClock.uptimeMillis()
         if (now - lastBackAt < BACK_DEBOUNCE_MS) return
         lastBackAt = now
-        onBack()
+        if (activityBackDispatcher) {
+            activity.onBackPressedDispatcher.onBackPressed()
+        } else {
+            onBack()
+        }
     }
 
     override val lifecycle: Lifecycle get() = lifecycleRegistry
@@ -143,6 +158,7 @@ class SecondScreenPresentation(
                 CompositionLocalProvider(
                     LocalActivityResultRegistryOwner provides owner,
                     LocalOnBackPressedDispatcherOwner provides owner,
+                    LocalDuoHostWindow provides window,
                 ) {
                     BilibiliPureTheme(darkTheme = rememberDuoDarkTheme()) {
                         content()

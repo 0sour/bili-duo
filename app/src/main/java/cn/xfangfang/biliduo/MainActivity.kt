@@ -1,6 +1,7 @@
 package cn.xfangfang.biliduo
 
 import android.Manifest
+import android.app.Activity
 import android.app.ActivityOptions
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -16,9 +17,11 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,6 +36,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -41,6 +45,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -76,14 +81,17 @@ import cn.xfangfang.biliduo.duo.DuoOverlay
 import cn.xfangfang.biliduo.duo.DuoSessionViewModel
 import cn.xfangfang.biliduo.duo.InputRouter
 import cn.xfangfang.biliduo.duo.SecondScreenController
+import cn.xfangfang.biliduo.duo.SingleScreenKeepAliveService
 import cn.xfangfang.biliduo.ui.channel.ChannelScreen
 import cn.xfangfang.biliduo.ui.detail.DetailScreen
 import cn.xfangfang.biliduo.ui.detail.NoteScreen
 import cn.xfangfang.biliduo.ui.downloads.DownloadsScreen
 import cn.xfangfang.biliduo.ui.dynamic.DynamicScreen
 import cn.xfangfang.biliduo.data.local.GamepadStyle
+import cn.xfangfang.biliduo.data.local.SingleScreenHost
 import cn.xfangfang.biliduo.data.local.GamepadStyleStore
 import cn.xfangfang.biliduo.ui.duo.DuoModeBar
+import cn.xfangfang.biliduo.ui.duo.LocalDuoHostWindow
 import cn.xfangfang.biliduo.ui.duo.DuoRail
 import cn.xfangfang.biliduo.ui.duo.DuoShoulderDispatcher
 import cn.xfangfang.biliduo.ui.duo.GamepadStyleSetupOverlay
@@ -158,6 +166,8 @@ class MainActivity : ComponentActivity() {
      * since that is where the swap button lives.
      */
     private val swapRestoreSerial = mutableIntStateOf(-1)
+    private var bottomSingleBackPending = false
+    private var keepAliveRunning = false
 
     private lateinit var inputManager: InputManager
     private val gamepadListener = object : InputManager.InputDeviceListener {
@@ -242,6 +252,18 @@ class MainActivity : ComponentActivity() {
                 onTopIdle = topScreenViewModel::showIdle,
             )
         }
+        val singleContent: @Composable () -> Unit = {
+            MainScreen(
+                openDownloadsRequest = openDownloadsRequest,
+                dualScreen = false,
+                singleScreen = true,
+                playerViewModel = playerViewModel,
+                playerController = playerController,
+                duoSession = duoSession,
+                updateViewModel = updateViewModel,
+                displaySwapAvailable = false,
+            )
+        }
         val topContent: @Composable () -> Unit = {
             TopScreenHost(
                 controller = playerController,
@@ -252,18 +274,39 @@ class MainActivity : ComponentActivity() {
         secondScreen = SecondScreenController(
             activity = this,
             content = {
-                if (AppSettings.displaySwapped) topContent() else mainContent()
+                when {
+                    AppSettings.singleScreen &&
+                        AppSettings.singleScreenHost == SingleScreenHost.BOTTOM ->
+                        singleContent()
+                    AppSettings.singleScreen -> Unit
+                    AppSettings.displaySwapped -> topContent()
+                    else -> mainContent()
+                }
             },
             onBack = { duoSession.handleBackKey() },
             onAvailabilityChanged = { secondScreenAvailable = it },
             onDecorViewChanged = { view ->
                 bottomUiBridge.attach(view)
-                if (view != null && !AppSettings.displaySwapped) duoSession.requestFocus()
+                if (view != null &&
+                    (!AppSettings.displaySwapped || AppSettings.singleScreen)
+                ) {
+                    duoSession.requestFocus()
+                }
+                if (view != null &&
+                    AppSettings.singleScreen &&
+                    AppSettings.singleScreenHost == SingleScreenHost.BOTTOM
+                ) {
+                    scheduleBottomSingleBack()
+                }
             },
         )
         secondScreenAvailable = secondScreen.hasSecondaryDisplay()
-        secondScreen.setVideoOnly(AppSettings.displaySwapped)
-        bottomUiBridge.setUseLocal(AppSettings.displaySwapped)
+        val bottomSingle = AppSettings.singleScreen &&
+            AppSettings.singleScreenHost == SingleScreenHost.BOTTOM
+        secondScreen.setEnabled(!AppSettings.singleScreen || bottomSingle)
+        secondScreen.setSingleUiMode(bottomSingle)
+        secondScreen.setVideoOnly(!AppSettings.singleScreen && AppSettings.displaySwapped)
+        bottomUiBridge.setUseLocal(!AppSettings.singleScreen && AppSettings.displaySwapped)
         requestNotificationPermissionIfNeeded()
         updateViewModel.autoCheckIfEnabled()
         handleOpenDownloadsIntent(intent)
@@ -273,23 +316,51 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             BilibiliPureTheme(darkTheme = rememberDuoDarkTheme()) {
-                LaunchedEffect(secondScreenAvailable) {
-                    playerController.setEnabled(secondScreenAvailable)
-                }
-                if (secondScreenAvailable) {
-                    // With a second display the two windows swap roles: video
-                    // on top + UI below by default, or UI on top + video below.
-                    if (AppSettings.displaySwapped) mainContent() else topContent()
-                } else {
-                    MainScreen(
-                        openDownloadsRequest = openDownloadsRequest,
-                        dualScreen = false,
-                        playerViewModel = playerViewModel,
-                        playerController = null,
-                        duoSession = duoSession,
-                        updateViewModel = updateViewModel,
-                        displaySwapAvailable = false,
-                    )
+                CompositionLocalProvider(LocalDuoHostWindow provides window) {
+                    val singleScreen = AppSettings.singleScreen
+                    val singleHost = AppSettings.singleScreenHost
+                    val useSingleUi = singleScreen || !secondScreenAvailable
+                    LaunchedEffect(singleScreen, singleHost, secondScreenAvailable) {
+                        val hostBottom = singleScreen && singleHost == SingleScreenHost.BOTTOM
+                        secondScreen.setEnabled(!singleScreen || hostBottom)
+                        secondScreen.setSingleUiMode(hostBottom)
+                        secondScreen.setVideoOnly(
+                            !singleScreen && AppSettings.displaySwapped
+                        )
+                        bottomUiBridge.setUseLocal(
+                            !singleScreen && AppSettings.displaySwapped
+                        )
+                        // The shared player is enabled when its host is the whole
+                        // single screen, or when the bottom UI drives it in dual.
+                        playerController.setEnabled(useSingleUi || secondScreenAvailable)
+                        updateKeepAliveService(singleScreen && hostBottom)
+                    }
+                    val singleOnBottom = singleScreen &&
+                        singleHost == SingleScreenHost.BOTTOM &&
+                        secondScreenAvailable
+                    LaunchedEffect(singleOnBottom) {
+                        if (singleOnBottom) {
+                            // The Presentation may already be showing (dual ->
+                            // bottom single); onDecorViewChanged only fires when
+                            // it is created/shown, so park here too.
+                            delay(500L)
+                            if (::secondScreen.isInitialized && secondScreen.isShowing) {
+                                scheduleBottomSingleBack()
+                            }
+                        }
+                    }
+                    when {
+                        // Bottom single: the Presentation owns the UI; keep the
+                        // top panel black so a game can run there.
+                        singleOnBottom -> Box(Modifier.fillMaxSize())
+                        !useSingleUi -> {
+                            // With a second display the two windows swap roles:
+                            // video on top + UI below by default, or UI on top +
+                            // video below.
+                            if (AppSettings.displaySwapped) mainContent() else topContent()
+                        }
+                        else -> singleContent()
+                    }
                 }
             }
         }
@@ -299,15 +370,37 @@ class MainActivity : ComponentActivity() {
         bottomUiBridge.attachLocal(contentRoot?.getChildAt(0) ?: contentRoot)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (AppSettings.singleScreen &&
+            AppSettings.singleScreenHost == SingleScreenHost.BOTTOM &&
+            ::secondScreen.isInitialized &&
+            secondScreen.isShowing
+        ) {
+            scheduleBottomSingleBack()
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         // onCreate may have bailed out after re-homing to the default display.
-        if (::secondScreen.isInitialized) secondScreen.show()
+        // Single-screen mode keeps the Presentation disabled; the Activity owns
+        // the whole UI and video.
+        val bottomSingle = AppSettings.singleScreen &&
+            AppSettings.singleScreenHost == SingleScreenHost.BOTTOM
+        if (::secondScreen.isInitialized && (!AppSettings.singleScreen || bottomSingle)) {
+            secondScreen.show()
+        }
     }
 
     override fun onStop() {
-        if (::playerController.isInitialized) playerController.onHostStop()
-        if (::secondScreen.isInitialized) secondScreen.hide()
+        // Bottom-single keeps the UI (and playback) on the Presentation while
+        // the top panel is used by another app. Hiding the window or pausing
+        // here would defeat the whole mode.
+        val bottomSingle = AppSettings.singleScreen &&
+            AppSettings.singleScreenHost == SingleScreenHost.BOTTOM
+        if (::playerController.isInitialized && !bottomSingle) playerController.onHostStop()
+        if (::secondScreen.isInitialized && !bottomSingle) secondScreen.hide()
         super.onStop()
     }
 
@@ -317,6 +410,7 @@ class MainActivity : ComponentActivity() {
         }
         if (::secondScreen.isInitialized) secondScreen.release()
         if (::playerController.isInitialized) playerController.release()
+        updateKeepAliveService(false)
         super.onDestroy()
     }
 
@@ -348,7 +442,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (secondScreenAvailable &&
+        // Single-screen mode owns the Activity window and uses Compose back
+        // handling; the Presentation bridge does not exist, so don't swallow
+        // keys here (system Back must reach the Activity dispatcher).
+        if (!AppSettings.singleScreen &&
+            secondScreenAvailable &&
             ::inputRouter.isInitialized &&
             inputRouter.dispatch(event)
         ) {
@@ -392,17 +490,66 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Bottom-single leaves the top panel to the launcher/game. The Activity must
+     * stay alive because it owns the Presentation, so park the task in the
+     * background once the bottom UI is up instead of covering the top with black.
+     */
+    private fun updateKeepAliveService(bottomSingle: Boolean) {
+        val intent = Intent(this, SingleScreenKeepAliveService::class.java)
+        if (bottomSingle) {
+            if (!keepAliveRunning) {
+                keepAliveRunning = runCatching {
+                    ContextCompat.startForegroundService(this, intent)
+                }.isSuccess
+            }
+        } else if (keepAliveRunning) {
+            stopService(intent)
+            keepAliveRunning = false
+        }
+    }
+
+    private fun scheduleBottomSingleBack() {
+        if (bottomSingleBackPending) return
+        bottomSingleBackPending = true
+        window.decorView.postDelayed({
+            bottomSingleBackPending = false
+            if (AppSettings.singleScreen &&
+                AppSettings.singleScreenHost == SingleScreenHost.BOTTOM &&
+                ::secondScreen.isInitialized &&
+                secondScreen.isShowing
+            ) {
+                moveTaskToBack(true)
+            }
+        }, 650L)
+    }
+
+    /**
      * Static launcher shortcuts pass "display_control=bottom|top". The value is
      * persisted, so the next normal launch keeps the last chosen layout.
      */
     private fun applyDisplayControlIntent(intent: Intent?) {
+        val single = intent?.getStringExtra(EXTRA_SINGLE_SCREEN_CONTROL)
+        if (single != null) {
+            if (single == SINGLE_SCREEN_CONTROL_OFF) {
+                AppSettings.singleScreen = false
+            } else {
+                AppSettings.singleScreen = true
+                AppSettings.singleScreenHost =
+                    if (single == SINGLE_SCREEN_CONTROL_BOTTOM) {
+                        SingleScreenHost.BOTTOM
+                    } else {
+                        SingleScreenHost.TOP
+                    }
+            }
+            intent.removeExtra(EXTRA_SINGLE_SCREEN_CONTROL)
+        }
         val mode = intent?.getStringExtra(EXTRA_DISPLAY_CONTROL) ?: return
         val swapped = mode == DISPLAY_CONTROL_TOP
         if (AppSettings.displaySwapped == swapped) return
         AppSettings.displaySwapped = swapped
         if (::secondScreen.isInitialized) {
-            secondScreen.setVideoOnly(swapped)
-            bottomUiBridge.setUseLocal(swapped)
+            secondScreen.setVideoOnly(swapped && !AppSettings.singleScreen)
+            bottomUiBridge.setUseLocal(swapped && !AppSettings.singleScreen)
         }
     }
 
@@ -466,6 +613,10 @@ class MainActivity : ComponentActivity() {
 
         /** Must match app/src/main/res/xml/shortcuts.xml. */
         const val EXTRA_DISPLAY_CONTROL = "display_control"
+        const val EXTRA_SINGLE_SCREEN_CONTROL = "single_screen_control"
+        const val SINGLE_SCREEN_CONTROL_TOP = "top"
+        const val SINGLE_SCREEN_CONTROL_BOTTOM = "bottom"
+        const val SINGLE_SCREEN_CONTROL_OFF = "off"
         const val DISPLAY_CONTROL_BOTTOM = "bottom"
         const val DISPLAY_CONTROL_TOP = "top"
 
@@ -510,6 +661,7 @@ private fun duoPageHint(route: String?, style: GamepadStyle): String? = when (ro
 fun MainScreen(
     openDownloadsRequest: StateFlow<Int> = MutableStateFlow(0),
     dualScreen: Boolean = false,
+    singleScreen: Boolean = false,
     playerViewModel: PlayerViewModel = viewModel(),
     playerController: PlayerController? = null,
     duoSession: DuoSessionViewModel = viewModel(),
@@ -544,7 +696,9 @@ fun MainScreen(
     val currentDestination = navBackStackEntry?.destination
     val railFocusState = rememberDuoRailFocusState()
     val isDarkTheme = DuoTheme.colors.isDark
-    var showGamepadSetup by remember { mutableStateOf(!GamepadStyleStore.hasChosen()) }
+    var showGamepadSetup by remember {
+        mutableStateOf(!singleScreen && !GamepadStyleStore.hasChosen())
+    }
     val gamepadStyle by GamepadStyleStore.style.collectAsState()
     val updateInfo = updateViewModel?.available?.collectAsState()?.value
     val overlay by duoSession.overlay.collectAsState()
@@ -611,6 +765,22 @@ fun MainScreen(
         }
     }
 
+    // In single-screen mode the Activity owns the window, so system Return no
+    // longer passes through the Presentation's key handler. Route it through
+    // the same overlay -> page -> NavHost chain; at Home it exits the app.
+    if (singleScreen) {
+        val activity = LocalContext.current as? Activity
+        BackHandler {
+            if (overlay != null || DuoImeState.shown ||
+                navController.previousBackStackEntry != null
+            ) {
+                duoSession.handleBackKey()
+            } else {
+                activity?.finish()
+            }
+        }
+    }
+
     // Keep the rail for every browse page, including Profile's secondary
     // screens; only immersive player/login routes hide it. This avoids the
     // layout jump/flash when navigating in and out of a player.
@@ -640,11 +810,13 @@ fun MainScreen(
 
     Scaffold(
         bottomBar = {
-            DuoModeBar(
+            if (!singleScreen) {
+                DuoModeBar(
                     session = duoSession,
                     enabled = dualScreen,
                     pageHint = duoPageHint(currentDestination?.route, gamepadStyle),
                 )
+            }
         }
     ) { innerPadding ->
         Box(Modifier.fillMaxSize()) {
@@ -880,12 +1052,13 @@ fun MainScreen(
                 popExitTransition = { slideOutHorizontally { it } }
             ) { backStackEntry ->
                 val bvid = backStackEntry.arguments?.getString("bvid") ?: return@composable
-                if (dualScreen && playerController != null) {
+                if (playerController != null) {
                     PlayerConsoleScreen(
                         bvid = bvid,
                         controller = playerController,
                         vm = playerViewModel,
                         session = duoSession,
+                        singleScreen = singleScreen,
                         onBack = { navController.popBackStack() },
                         source = PlaybackSource.ONLINE,
                         onUploaderClick = { navController.navigate(Routes.channel(it)) },
@@ -910,12 +1083,13 @@ fun MainScreen(
             ) { backStackEntry ->
                 val bvid = backStackEntry.arguments?.getString("bvid") ?: return@composable
                 val cid = backStackEntry.arguments?.getLong("cid") ?: 0L
-                if (dualScreen && playerController != null) {
+                if (playerController != null) {
                     PlayerConsoleScreen(
                         bvid = bvid,
                         controller = playerController,
                         vm = playerViewModel,
                         session = duoSession,
+                        singleScreen = singleScreen,
                         onBack = { navController.popBackStack() },
                         startCid = if (cid != 0L) cid else null,
                         source = PlaybackSource.ONLINE,
@@ -938,19 +1112,18 @@ fun MainScreen(
                 popExitTransition = { slideOutHorizontally { it } }
             ) { backStackEntry ->
                 val seasonId = backStackEntry.arguments?.getLong("seasonId") ?: return@composable
-                if (dualScreen && playerController != null) {
+                if (playerController != null) {
                     PlayerConsoleScreen(
                         bvid = "",
                         controller = playerController,
                         vm = playerViewModel,
                         session = duoSession,
+                        singleScreen = singleScreen,
                         onBack = { navController.popBackStack() },
                         pgcSeasonId = seasonId,
                         onUploaderClick = { navController.navigate(Routes.channel(it)) },
                     )
                 } else {
-                    // PGC needs the bottom-screen console. Single-screen is a
-                    // dev/emulator fallback, not a supported playback target.
                     DuoEmptyState(
                         title = "此内容需要下屏控制台",
                         hint = "当前设备未检测到第二块屏幕。番剧/影视播放只在双屏模式下提供。",
@@ -966,17 +1139,16 @@ fun MainScreen(
                 popExitTransition = { slideOutHorizontally { it } }
             ) { backStackEntry ->
                 val roomId = backStackEntry.arguments?.getLong("roomId") ?: 0L
-                if (dualScreen && playerController != null) {
+                if (playerController != null) {
                     LiveConsoleScreen(
                         roomId = roomId,
                         controller = playerController,
                         vm = playerViewModel,
                         session = duoSession,
+                        singleScreen = singleScreen,
                         onBack = { navController.popBackStack() },
                     )
                 } else {
-                    // Live playback needs the bottom-screen console. Single-screen
-                    // is a dev/emulator fallback, not a supported playback target.
                     DuoEmptyState(
                         title = "此内容需要下屏控制台",
                         hint = "当前设备未检测到第二块屏幕。直播播放与实时弹幕只在双屏模式下提供。",
@@ -996,12 +1168,13 @@ fun MainScreen(
             ) { backStackEntry ->
                 val bvid = backStackEntry.arguments?.getString("bvid") ?: return@composable
                 val cid = backStackEntry.arguments?.getLong("cid") ?: 0L
-                if (dualScreen && playerController != null) {
+                if (playerController != null) {
                     PlayerConsoleScreen(
                         bvid = bvid,
                         controller = playerController,
                         vm = playerViewModel,
                         session = duoSession,
+                        singleScreen = singleScreen,
                         onBack = { navController.popBackStack() },
                         startCid = if (cid != 0L) cid else null,
                         source = PlaybackSource.LOCAL,
