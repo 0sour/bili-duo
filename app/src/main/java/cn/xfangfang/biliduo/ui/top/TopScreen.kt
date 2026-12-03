@@ -63,6 +63,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import cn.xfangfang.biliduo.data.local.AppSettings
+import cn.xfangfang.biliduo.data.local.videoSpeedLabel
 import cn.xfangfang.biliduo.data.model.DanmakuItem
 import cn.xfangfang.biliduo.data.model.LiveChatMessage
 import cn.xfangfang.biliduo.data.model.SubtitleCue
@@ -268,6 +269,46 @@ fun PlayerVideoLayer(
                 bottomPaddingDp = playerUi.subtitleBottomPaddingDp + subtitleBottomExtraDp,
             )
         }
+        val seekDir = playback.seekDir
+        val boostSpeed = playback.boostSpeed
+        if (playback.hasRenderedFrame && (seekDir != 0 || boostSpeed != null)) {
+            PlaybackHintBadge(
+                text = when {
+                    seekDir < 0 -> "快退中"
+                    seekDir > 0 -> "快进中"
+                    boostSpeed != null && boostSpeed < 1f ->
+                        "慢放 ${videoSpeedLabel(boostSpeed)}"
+                    boostSpeed != null -> "快进 ${videoSpeedLabel(boostSpeed)}"
+                    else -> ""
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 58.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaybackHintBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.66f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(TopPink))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 

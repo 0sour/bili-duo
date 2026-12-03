@@ -26,8 +26,8 @@ android {
         applicationId = "cn.xfangfang.biliduo"
         minSdk = 24
         targetSdk = 34
-        versionCode = 66
-        versionName = "0.2.0-rc65"
+        versionCode = 70
+        versionName = "0.2.0-rc67"
     }
 
     signingConfigs {
@@ -140,14 +140,30 @@ afterEvaluate {
     // writes for the worker itself is still decoded with the platform charset.
     val pathingJarFile = gradle.gradleUserHomeDir.resolve("tmp/bili-duo-unit-test-pathing.jar")
 
+    // URLClassLoader only treats a manifest Class-Path entry as a directory
+    // when the URL ends with '/'. File.toURI() adds that slash only when the
+    // directory exists at the moment it is called; this task can run before
+    // the compile tasks create app/build/tmp/kotlin-classes/... on a clean
+    // build, which made Java load every test class from a JarLoader and fail
+    // with ClassNotFoundException. Force the slash for non-archive entries.
+    fun classPathEntry(file: java.io.File): String {
+        val uri = file.toURI().toASCIIString()
+        val archive = file.name.endsWith(".jar") ||
+            file.name.endsWith(".zip") ||
+            file.name.endsWith(".aar")
+        return if (!archive && !uri.endsWith("/")) "$uri/" else uri
+    }
+
     val pathingJar = tasks.register("unitTestPathingJar") {
+        // Ensure the class directories exist before the manifest is written.
+        dependsOn("bundleDebugClassesToRuntimeJar", "compileDebugUnitTestKotlin")
         outputs.file(pathingJarFile)
         outputs.upToDateWhen { false }
         doLast {
             val manifest = Manifest().apply {
                 mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
                 mainAttributes[Attributes.Name.CLASS_PATH] =
-                    originalClasspath.joinToString(" ") { it.toURI().toASCIIString() }
+                    originalClasspath.joinToString(" ") { classPathEntry(it) }
             }
             pathingJarFile.parentFile.mkdirs()
             JarOutputStream(pathingJarFile.outputStream(), manifest).use { }

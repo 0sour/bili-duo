@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -110,6 +111,8 @@ data class SinglePlayerChromeActions(
     val onSpeed: () -> Unit,
     /** Fullscreen top-right menu icon. */
     val onOpenMenu: () -> Unit,
+    /** Fullscreen top-right camera, left of the menu icon (VOD only). */
+    val onCaptureScreenshot: () -> Unit = {},
     val onRefresh: () -> Unit = {},
     val onBrightness: (Float) -> Unit = {},
     val onVolume: (Float) -> Unit = {},
@@ -559,6 +562,17 @@ private fun FullscreenChrome(
                         .clip(RoundedCornerShape(4.dp))
                         .background(DuoTheme.colors.pink)
                         .padding(horizontal = 6.dp, vertical = 3.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            if (!isLive) {
+                RoundIconButton(
+                    icon = Icons.Outlined.PhotoCamera,
+                    description = "截图",
+                    onClick = {
+                        onInteraction()
+                        actions.onCaptureScreenshot()
+                    },
                 )
                 Spacer(Modifier.width(8.dp))
             }

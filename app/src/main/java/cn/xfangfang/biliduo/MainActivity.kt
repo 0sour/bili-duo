@@ -106,6 +106,8 @@ import cn.xfangfang.biliduo.ui.live.LiveConsoleScreen
 import cn.xfangfang.biliduo.ui.login.LoginScreen
 import cn.xfangfang.biliduo.ui.messages.MessageScreen
 import cn.xfangfang.biliduo.ui.messages.MessageViewModel
+import cn.xfangfang.biliduo.ui.messages.PrivateChatScreen
+import cn.xfangfang.biliduo.ui.messages.PrivateMessagesScreen
 import cn.xfangfang.biliduo.ui.navigation.Routes
 import cn.xfangfang.biliduo.ui.navigation.Screen
 import cn.xfangfang.biliduo.ui.pgc.PgcTimelineScreen
@@ -634,6 +636,10 @@ private fun duoPageHint(route: String?, style: GamepadStyle): String? = when (ro
         "LB/RB 全部/视频/图文 · L2/R2 UP 筛选 · ${style.actionLabel} 点赞/复制"
     Screen.Message.route ->
         "LB/RB 切分类 · ${style.confirmLabel} 打开视频"
+    Routes.PRIVATE_MESSAGES ->
+        "方向键浏览 · ${style.confirmLabel} 打开会话 · ${style.backLabel} 返回"
+    Routes.PRIVATE_CHAT ->
+        "方向键浏览消息 · ${style.backLabel} 返回"
     Screen.Profile.route -> "${style.confirmLabel} 进入"
     Routes.HISTORY -> "${style.confirmLabel} 播放"
     Routes.WATCH_LATER -> "${style.confirmLabel} 播放 · 移除按钮"
@@ -646,7 +652,7 @@ private fun duoPageHint(route: String?, style: GamepadStyle): String? = when (ro
     Routes.LOGIN -> "${style.confirmLabel} 输入/刷新二维码 · ${style.backLabel} 收键盘"
     Routes.CHANNEL -> "LB/RB 视频/合集 · ${style.confirmLabel} 播放/进入"
     Routes.PLAYER, Routes.PLAYER_CID, Routes.DOWNLOAD_PLAY, Routes.PGC_PLAYER ->
-        "LB/RB 切 tab · L2/R2 评论排序 · ${style.actionLabel} 弹幕 · START 弹幕/字幕"
+        "LB/RB 切 tab · L2/R2 按住快退/快进 · ${style.actionLabel} 弹幕 · START 弹幕/字幕"
     Routes.PGC_INDEX ->
         "LB/RB 索引类型 · ${style.confirmLabel} 筛选/进入 · ${style.backLabel} 返回"
     Routes.PGC_TIMELINE ->
@@ -984,6 +990,35 @@ fun MainScreen(
                     )
                 }
 
+                composable(Routes.PRIVATE_MESSAGES) {
+                    PrivateMessagesScreen(
+                        onBack = { navController.popBackStack() },
+                        onLogin = { navController.navigate(Routes.LOGIN) },
+                        onOpenChat = { talkerId, title ->
+                            navController.navigate(Routes.privateChat(talkerId, title))
+                        },
+                        onTopAmbient = onTopAmbient,
+                        onFocusCleared = onTopFocusCleared,
+                    )
+                }
+
+                composable(
+                    route = Routes.PRIVATE_CHAT,
+                    arguments = listOf(
+                        navArgument("talkerId") { type = NavType.LongType },
+                        navArgument("title") { type = NavType.StringType },
+                    ),
+                ) { backStackEntry ->
+                    val talkerId = backStackEntry.arguments?.getLong("talkerId")
+                        ?: return@composable
+                    val title = backStackEntry.arguments?.getString("title").orEmpty()
+                    PrivateChatScreen(
+                        talkerId = talkerId,
+                        title = title,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
                 composable(Screen.Search.route) {
                     SearchScreen(
                         onVideoClick = { bvid ->
@@ -1015,6 +1050,7 @@ fun MainScreen(
                     onHistoryClick = { navController.navigate(Routes.HISTORY) },
                     onWatchLaterClick = { navController.navigate(Routes.WATCH_LATER) },
                     onMessagesClick = { navController.navigate(Screen.Message.route) },
+                    onPrivateMessagesClick = { navController.navigate(Routes.PRIVATE_MESSAGES) },
                     onMyFollowsClick = { navController.navigate(Routes.MY_FOLLOWS) },
                     onFavoritesClick = { navController.navigate(Routes.FAVORITES) },
                     onFollowingClick = { navController.navigate(Routes.FOLLOWING) },

@@ -794,6 +794,9 @@ private fun PlaySettings(
         title = "默认清晰度",
         value = videoQualityLabel(preference.quality),
         vip = qualityVip,
+        // The rail's Right/A entry requests this exact row; without it the
+        // request silently failed for the playback category.
+        focusRequester = firstFocus,
         options = videoQualityOptions.map { option ->
             DuoChoiceOption(
                 label = option.label,
@@ -919,6 +922,24 @@ private fun PlaySettings(
         subtitle = "片尾标记开始时直接结束或进入下一集",
         checked = AppSettings.skipEnding,
         onToggle = { AppSettings.skipEnding = !AppSettings.skipEnding },
+    )
+    SettingsSwitchRow(
+        title = "L2/R2 按住快退/快进",
+        subtitle = "按住 L2 持续快退，按住 R2 持续快进，松开停止",
+        checked = AppSettings.holdFastForward,
+        onToggle = { AppSettings.holdFastForward = !AppSettings.holdFastForward },
+    )
+    SettingsInfoRow(
+        title = "L3/R3 保持变速",
+        value = "R3 快进 · L3 慢放",
+    )
+    Text(
+        text = "L3/R3 无需开关：R3 逐级升到 4x，L3 逐级降到 0.5x；" +
+            "任意一侧保持时，按另一键取消。",
+        color = DuoPalette.Tertiary,
+        fontSize = 10.sp,
+        lineHeight = 14.sp,
+        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
     )
     SettingsSwitchRow(
         title = "仅 WiFi 播放视频",

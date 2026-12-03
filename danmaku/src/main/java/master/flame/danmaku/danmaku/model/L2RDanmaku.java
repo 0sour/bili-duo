@@ -59,10 +59,15 @@ public class L2RDanmaku extends R2LDanmaku {
 
     protected float getAccurateLeft(IDisplayer displayer, long currTime) {
         long elapsedTime = currTime - getActualTime();
+        float displayWidth = displayer.getWidth();
         if (elapsedTime >= duration.value) {
-            return displayer.getWidth();
+            return displayWidth;
         }
-        return mStepX * elapsedTime - paintWidth;
+        // Same viewport-resize hazard as R2L: recompute the step from the
+        // current width so the item reaches the right edge even if the view
+        // grew after measure().
+        float stepX = (displayWidth + paintWidth) / (float) duration.value;
+        return stepX * elapsedTime - paintWidth;
     }
 
     @Override

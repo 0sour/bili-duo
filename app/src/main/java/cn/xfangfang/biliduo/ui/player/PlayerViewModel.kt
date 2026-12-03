@@ -960,8 +960,12 @@ class PlayerViewModel(
 
     private fun loadDanmaku(cid: Long, clearFirst: Boolean = true) {
         danmakuJob?.cancel()
+        // A quality switch reloads the same cid. Keep the current list on
+        // screen until the new one arrives; clearing it tore down the DFM view
+        // and made all running danmaku disappear for a moment after start.
+        val keepCurrent = danmakuCid == cid && _uiState.value.danmaku.isNotEmpty()
         danmakuCid = cid
-        if (clearFirst) {
+        if (clearFirst && !keepCurrent) {
             _uiState.value = _uiState.value.copy(danmaku = emptyList())
         }
         danmakuJob = viewModelScope.launch {

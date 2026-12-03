@@ -24,6 +24,7 @@ object AppSettings {
     private const val KEY_AUTO_PLAY_NEXT = "auto_play_next"
     private const val KEY_SKIP_OPENING = "skip_opening"
     private const val KEY_SKIP_ENDING = "skip_ending"
+    private const val KEY_HOLD_FAST_FORWARD = "hold_fast_forward"
 
     private lateinit var prefs: SharedPreferences
 
@@ -50,6 +51,7 @@ object AppSettings {
         autoPlayNextState = prefs.getBoolean(KEY_AUTO_PLAY_NEXT, true)
         skipOpeningState = prefs.getBoolean(KEY_SKIP_OPENING, false)
         skipEndingState = prefs.getBoolean(KEY_SKIP_ENDING, false)
+        holdFastForwardState = prefs.getBoolean(KEY_HOLD_FAST_FORWARD, true)
     }
 
     private var themeModeState by mutableIntStateOf(0)
@@ -63,6 +65,7 @@ object AppSettings {
     private var autoPlayNextState by androidx.compose.runtime.mutableStateOf(true)
     private var skipOpeningState by androidx.compose.runtime.mutableStateOf(false)
     private var skipEndingState by androidx.compose.runtime.mutableStateOf(false)
+    private var holdFastForwardState by androidx.compose.runtime.mutableStateOf(true)
 
     var themeMode: Int
         get() = themeModeState
@@ -158,6 +161,14 @@ object AppSettings {
         set(value) {
             skipEndingState = value
             prefs.edit().putBoolean(KEY_SKIP_ENDING, value).apply()
+        }
+
+    /** Hold L2/R2 for continuous rewind / fast-forward. On by default. */
+    var holdFastForward: Boolean
+        get() = holdFastForwardState
+        set(value) {
+            holdFastForwardState = value
+            prefs.edit().putBoolean(KEY_HOLD_FAST_FORWARD, value).apply()
         }
 
     /** Release tag of the update prompt the user last dismissed with "稍后". */

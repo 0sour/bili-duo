@@ -39,6 +39,8 @@ object Routes {
     const val DOWNLOADS = "downloads"
     const val SETTINGS = "settings"
     const val NOTE = "note/{cvid}"
+    const val PRIVATE_MESSAGES = "private_messages"
+    const val PRIVATE_CHAT = "private_chat/{talkerId}/{title}"
 
     fun detail(bvid: String): String {
         if (bvid.isBlank()) throw IllegalArgumentException("BVID cannot be empty")
@@ -46,6 +48,10 @@ object Routes {
     }
     fun note(cvid: String): String {
         return "note/$cvid"
+    }
+    fun privateChat(talkerId: Long, title: String): String {
+        val encoded = android.net.Uri.encode(title.ifBlank { "私信" })
+        return "private_chat/$talkerId/$encoded"
     }
     fun player(bvid: String, cid: Long? = null): String {
         if (bvid.isBlank()) throw IllegalArgumentException("BVID cannot be empty")

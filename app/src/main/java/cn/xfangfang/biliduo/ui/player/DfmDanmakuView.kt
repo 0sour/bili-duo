@@ -196,9 +196,12 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
         view.isFocusable = false
         view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         view.setDrawingThreadType(IDanmakuView.THREAD_TYPE_HIGH_PRIORITY)
-        // Cached glyphs are the main win on dense scenes; transparency is
-        // applied through the displayer paint, not by rebuilding the cache.
-        view.enableDanmakuDrawingCache(true)
+        // Do not bake glyph bitmaps. DFM renders a cached bitmap with the
+        // alpha value captured when the cache was built; changing opacity
+        // later leaves old items at the previous alpha while new items use the
+        // current one, which looks like 70%/100% flicker. Drawing text every
+        // frame keeps the live paint alpha authoritative.
+        view.enableDanmakuDrawingCache(false)
         addView(
             view,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
@@ -214,12 +217,27 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
         preparePlayer(player)
 
         val playerSync = PlayerSync().also {
-            it.update(player.currentPosition.coerceAtLeast(0L), player.isPlaying)
+            it.update(
+                player.currentPosition.coerceAtLeast(0L),
+                player.isPlaying,
+                player.playbackParameters.speed,
+            )
         }
         sync = playerSync
 
         val areaView = AreaAndroidDisplayer(binding.area)
         val context = DanmakuContext.create()
+        // DFM recomputes the shared scroll duration from the current viewport
+        // on every size change (notifyDispSizeChanged -> createDanmaku).
+        // During the first seconds the viewport can change while the window /
+        // insets settle; a shrinking REAL_DANMAKU_DURATION then culls already
+        // running danmaku mid-screen. Pin the factory's viewport to the size
+        // used by this instance so the scroll duration stays stable; the
+        // per-frame position math still uses the live displayer width.
+        context.mDanmakuFactory = PinnedViewportFactory(
+            view.width.coerceAtLeast(1),
+            view.height.coerceAtLeast(1),
+        )
         context.mDisplayer = areaView
         context.setDuplicateMergingEnabled(false)
         context.setDanmakuTransparency(binding.opacity)
@@ -367,6 +385,7 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
                 playerSync.update(
                     player.currentPosition.coerceAtLeast(0L),
                     player.isPlaying,
+                    player.playbackParameters.speed,
                 )
                 mainHandler.postDelayed(this, 30L)
             }
@@ -403,6 +422,31 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
         val showBottom: Boolean,
         val blockedUidHashes: Set<String>,
     )
+
+    /**
+     * Keeps DFM's viewport-dependent scroll duration fixed for this view.
+     *
+     * [DanmakuFactory.notifyDispSizeChanged] creates a throwaway danmaku on
+     * every layout change, which updates the shared `MAX_Duration_Scroll_Danmaku`
+     * value. If the viewport shrinks after playback starts, every running
+     * danmaku suddenly gets a shorter lifetime and is culled mid-screen. Pinning
+     * the factory viewport makes that recomputation a no-op; positions still use
+     * the live displayer width.
+     */
+    private class PinnedViewportFactory(
+        private val pinnedWidth: Int,
+        private val pinnedHeight: Int,
+    ) : DanmakuFactory() {
+        override fun updateViewportState(
+            viewportWidth: Float,
+            viewportHeight: Float,
+            viewportSizeFactor: Float,
+        ): Boolean = super.updateViewportState(
+            pinnedWidth.toFloat().coerceAtLeast(1f),
+            pinnedHeight.toFloat().coerceAtLeast(1f),
+            viewportSizeFactor,
+        )
+    }
 
     private data class Binding(
         val player: Player?,
@@ -452,10 +496,12 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
     private class PlayerSync : AbsDanmakuSync() {
         @Volatile private var position = 0L
         @Volatile private var playing = false
+        @Volatile private var speed = 1f
 
-        fun update(positionMs: Long, isPlaying: Boolean) {
+        fun update(positionMs: Long, isPlaying: Boolean, playbackSpeed: Float) {
             position = positionMs
             playing = isPlaying
+            speed = playbackSpeed.coerceIn(0.1f, 8f)
         }
 
         override fun getUptimeMillis(): Long = position.coerceAtLeast(0L)
@@ -463,11 +509,21 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
         override fun getSyncState(): Int =
             if (playing) SYNC_STATE_PLAYING else SYNC_STATE_HALT
 
+        // The video clock advances at the player's speed; DFM's timer scales
+        // its advance by this value so scrolling matches 2x/3x/4x.
+        override fun getPlaybackSpeed(): Float = speed
+
         override fun isSyncPlayingState(): Boolean = true
 
-        // The player is the clock. A large threshold makes 1.25x/1.5x/2x
-        // playback visibly drift; synchronize within a frame or two.
-        override fun getThresholdTimeMills(): Long = 32L
+        // Do not let DFM auto-sync against the player position. Each sync
+        // calls DrawTask.requestSync(), which adds the offset to every running
+        // item's timeOffset; repeated syncs (or one large early sync) push
+        // items into the future and make them vanish in mid-screen. The
+        // DrawHandler already owns a speed-scaled media clock anchored on
+        // seek/resume/speed changes, and explicit seeks go through
+        // onPositionDiscontinuity -> seekTo(), so the position-based sync is
+        // redundant. Keep a huge threshold so draw() never triggers it.
+        override fun getThresholdTimeMills(): Long = 60_000L
     }
 
     private class AreaAndroidDisplayer(

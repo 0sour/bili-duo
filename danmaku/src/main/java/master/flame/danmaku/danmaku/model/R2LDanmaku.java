@@ -61,11 +61,18 @@ public class R2LDanmaku extends BaseDanmaku {
 
     protected float getAccurateLeft(IDisplayer displayer, long currTime) {
         long elapsedTime = currTime - getActualTime();
+        float displayWidth = displayer.getWidth();
         if (elapsedTime >= duration.value) {
             return -paintWidth;
         }
 
-        return displayer.getWidth() - elapsedTime * mStepX;
+        // The displayer width can change (single-screen split <-> fullscreen).
+        // mStepX is captured at measure time; using it after the view grows
+        // makes the item expire before reaching the left edge, so it looks
+        // like the danmaku vanishes mid-screen. Recompute from the current
+        // viewport every frame.
+        float stepX = (displayWidth + paintWidth) / (float) duration.value;
+        return displayWidth - elapsedTime * stepX;
     }
 
     @Override

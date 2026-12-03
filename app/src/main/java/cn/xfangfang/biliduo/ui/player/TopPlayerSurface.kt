@@ -53,6 +53,11 @@ fun TopPlayerSurface(
 
     Box(modifier = modifier.fillMaxSize().background(ComposeColor.Black)) {
         if (state.isActive) {
+            // The single-screen layout keeps the same PlayerView across split
+            // and fullscreen; only clear the reference when this surface leaves.
+            DisposableEffect(Unit) {
+                onDispose { controller.attachVideoView(null) }
+            }
             AndroidView(
                 factory = { context ->
                     TouchlessPlayerView(context).apply {
@@ -70,6 +75,7 @@ fun TopPlayerSurface(
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         isClickable = false
                         isFocusable = false
+                        controller.attachVideoView(this)
                     }
                 },
                 update = { view ->

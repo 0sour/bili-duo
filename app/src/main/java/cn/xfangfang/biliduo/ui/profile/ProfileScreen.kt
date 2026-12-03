@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -111,6 +112,7 @@ fun ProfileScreen(
     onHistoryClick: () -> Unit = {},
     onWatchLaterClick: () -> Unit = {},
     onMessagesClick: () -> Unit = {},
+    onPrivateMessagesClick: () -> Unit = {},
     onMyFollowsClick: () -> Unit = {},
     onFavoritesClick: () -> Unit = {},
     onFollowingClick: () -> Unit = {},
@@ -127,7 +129,7 @@ fun ProfileScreen(
 ) {
     val state by profileStateWithLifecycleEvents(viewModel)
     var showLogoutConfirm by rememberSaveable { mutableStateOf(false) }
-    val menuFocuses = remember { List(8) { FocusRequester() } }
+    val menuFocuses = remember { List(9) { FocusRequester() } }
     // Returning from a secondary page (history/messages/...) should put the
     // ring back on the entry that opened it, not on 观看历史.
     var lastMenuIndex by rememberSaveable { mutableStateOf(-1) }
@@ -414,6 +416,7 @@ fun ProfileScreen(
                             null
                         },
                     ),
+                    ProfileMenuEntry("私信", Icons.Outlined.Chat, onPrivateMessagesClick),
                     ProfileMenuEntry("追番追剧", Icons.Outlined.Bookmarks, onMyFollowsClick),
                     ProfileMenuEntry("我的收藏", Icons.Outlined.FavoriteBorder, onFavoritesClick),
                     ProfileMenuEntry("我的关注", Icons.Outlined.PersonAdd, onFollowingClick),

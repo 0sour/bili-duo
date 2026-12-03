@@ -1,8 +1,15 @@
 package cn.xfangfang.biliduo.ui.player
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.TextureView
+import android.view.View
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -11,10 +18,12 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.ui.PlayerView
 import cn.xfangfang.biliduo.BilibiliApp
 import cn.xfangfang.biliduo.BuildConfig
 import cn.xfangfang.biliduo.data.api.BilibiliApi
@@ -28,8 +37,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 /**
  * The only ExoPlayer owner in the app.
@@ -53,6 +66,10 @@ class PlayerController(
         val durationMs: Long = 0L,
         val bufferedMs: Long = 0L,
         val speed: Float = 1f,
+        /** Non-null while a gamepad/touch speed boost is active. */
+        val boostSpeed: Float? = null,
+        /** -1 = holding rewind, +1 = holding fast-forward, 0 = idle. */
+        val seekDir: Int = 0,
         val volume: Float = 1f,
         /** Milliseconds behind the live edge; 0 for VOD or before the live window is ready. */
         val liveOffsetMs: Long = 0L,
@@ -151,7 +168,14 @@ class PlayerController(
             }
 
             override fun onRenderedFirstFrame() {
+                // ExoPlayer resets its "first frame" flag on every seek, so
+                // this fires again for each scrub step. Bump the sequence
+                // before updating the bar: [seekStepAndAwaitFrame] releases
+                // only after the frame is really on screen.
+                frameSeq.value = frameSeq.value + 1L
+                awaitingSeekFrame = false
                 _state.update { it.copy(hasRenderedFrame = true) }
+                syncState()
             }
         })
     }
@@ -159,8 +183,23 @@ class PlayerController(
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
+    /** Incremented on every rendered "first frame after seek". */
+    private val frameSeq = MutableStateFlow(0L)
+
+    /** True between a scrub seek and the frame it produces. */
+    private var awaitingSeekFrame = false
+
+    /** True while L2/R2 is held and the player is in paused sync-point seek mode. */
+    private var scrubActive = false
+
+    /** Whether playback should resume when the scrub ends. */
+    private var resumeAfterScrub = false
+
     private var enabled = false
     private var released = false
+
+    /** PlayerView currently rendering [player]; used for the screenshot action. */
+    private var videoViewRef: java.lang.ref.WeakReference<View>? = null
     private var lastUrl: String? = null
     private var lastAudioUrl: String? = null
     private var lastCid: Long? = null
@@ -171,6 +210,7 @@ class PlayerController(
     private var handlingEnded = false
     private var lastSkipKey: String? = null
     private var lastSkipAt = 0L
+    private var lastScrubAt = 0L
     private var lastLiveRecoveryAt = 0L
     private var qualityFallbackAttempted = false
     private var sourceRetryCount = 0
@@ -271,10 +311,157 @@ class PlayerController(
         seekTo(player.currentPosition + deltaMs)
     }
 
+    /**
+     * Starts an L2/R2 hold scrub.
+     *
+     * Plays the role of mpv's fast-seek / VLC fast-seek / Telegram's
+     * `CLOSEST_SYNC`: while holding, pause playback and seek to sync points
+     * instead of exact positions. A playing player has to rebuffer after every
+     * seek before it can show a frame; a paused player renders the target
+     * keyframe immediately. Forward uses [SeekParameters.NEXT_SYNC] and rewind
+     * [SeekParameters.PREVIOUS_SYNC] so each step always moves in the held
+     * direction, even when keyframes are sparse.
+     */
+    fun beginSeekScrub(direction: Int) {
+        if (released) return
+        val params = if (direction < 0) {
+            SeekParameters.PREVIOUS_SYNC
+        } else {
+            SeekParameters.NEXT_SYNC
+        }
+        if (scrubActive) {
+            // Switching L2 <-> R2 without releasing: only the direction of the
+            // next seeks changes; keep the original resume decision.
+            player.setSeekParameters(params)
+            return
+        }
+        scrubActive = true
+        resumeAfterScrub = player.playWhenReady
+        if (player.playWhenReady) player.pause()
+        player.setSeekParameters(params)
+    }
+
+    /** Ends the scrub, restores exact seeking and resumes if it was playing. */
+    fun endSeekScrub() {
+        if (!scrubActive) return
+        scrubActive = false
+        player.setSeekParameters(SeekParameters.EXACT)
+        val shouldResume = resumeAfterScrub
+        resumeAfterScrub = false
+        if (shouldResume) player.play()
+    }
+
+    /**
+     * One step of the L2/R2 hold scrub: seek [deltaMs] and suspend until
+     * ExoPlayer has actually rendered a frame at the new position (or
+     * [timeoutMs] passes). The scrub session runs paused with sync-point seeks
+     * (see [beginSeekScrub]), so the frame is normally ready in a few frames
+     * instead of waiting for a playback rebuffer.
+     *
+     * While waiting, [syncState] keeps the reported position at the last
+     * rendered frame, so the picture and the progress bar advance together.
+     *
+     * @return false when the target did not move (already at 0/end).
+     */
+    suspend fun seekStepAndAwaitFrame(deltaMs: Long, timeoutMs: Long = 900L): Boolean {
+        if (released) return false
+        val duration = player.duration
+        val max = if (duration == C.TIME_UNSET || duration <= 0L) Long.MAX_VALUE else duration
+        val from = player.currentPosition.coerceAtLeast(0L)
+        val target = (from + deltaMs).coerceIn(0L, max)
+        if (target == from) return false
+        lastScrubAt = SystemClock.elapsedRealtime()
+        val before = frameSeq.value
+        awaitingSeekFrame = true
+        return try {
+            player.seekTo(target)
+            // A slow/failed render must not stop the hold; just fall back to
+            // the old timed pacing for this step.
+            withTimeoutOrNull(timeoutMs) {
+                frameSeq.first { it > before }
+            }
+            // Sync-point seeking can clamp to the same keyframe near the end
+            // (no later sync point exists). Report no movement so the hold
+            // stops instead of spinning on one frame until key-up.
+            val actual = player.currentPosition.coerceAtLeast(0L)
+            when {
+                deltaMs > 0L -> actual > from
+                deltaMs < 0L -> actual < from
+                else -> true
+            }
+        } finally {
+            awaitingSeekFrame = false
+            syncState()
+        }
+    }
+
     fun setSpeed(speed: Float) {
         if (released) return
         player.setPlaybackSpeed(speed)
         _state.update { it.copy(speed = speed) }
+    }
+
+    /**
+     * Marks an active fast-forward boost for the video overlay hint. The
+     * actual playback speed is applied through [setSpeed]; this only drives
+     * the "快进 2x" badge so the top screen and the single-screen video share it.
+     */
+    fun setBoostSpeed(speed: Float?) {
+        if (released) return
+        val next = speed?.takeIf { kotlin.math.abs(it - 1f) > 0.01f }
+        if (_state.value.boostSpeed != next) {
+            _state.update { it.copy(boostSpeed = next) }
+        }
+    }
+
+    /** Drives the "快退中 / 快进中" badge while a trigger is held. */
+    fun setSeekHint(direction: Int) {
+        if (released) return
+        val next = direction.coerceIn(-1, 1)
+        if (_state.value.seekDir != next) {
+            _state.update { it.copy(seekDir = next) }
+        }
+    }
+
+    fun attachVideoView(view: View?) {
+        videoViewRef = view?.let { java.lang.ref.WeakReference(it) }
+    }
+
+    /**
+     * Captures the current video surface without danmaku/subtitles. Must be
+     * called on the main thread: PixelCopy requires it.
+     */
+    suspend fun captureVideoFrame(): Bitmap? {
+        if (released) return null
+        val playerView = videoViewRef?.get() as? PlayerView ?: return null
+        if (!playerView.isAttachedToWindow) return null
+        val surface = playerView.videoSurfaceView ?: return null
+        if (surface.width <= 0 || surface.height <= 0) return null
+        if (surface is TextureView) {
+            return surface.bitmap
+        }
+        if (surface !is SurfaceView) return null
+        if (!surface.holder.surface.isValid) return null
+        return suspendCancellableCoroutine { continuation ->
+            val bitmap = Bitmap.createBitmap(
+                surface.width,
+                surface.height,
+                Bitmap.Config.ARGB_8888,
+            )
+            PixelCopy.request(
+                surface,
+                bitmap,
+                { result ->
+                    if (result == PixelCopy.SUCCESS) {
+                        continuation.resume(bitmap)
+                    } else {
+                        bitmap.recycle()
+                        continuation.resume(null)
+                    }
+                },
+                Handler(Looper.getMainLooper()),
+            )
+        }
     }
 
     fun setVolume(volume: Float) {
@@ -323,6 +510,11 @@ class PlayerController(
     /** Called from Activity.onStop: pause, but keep the media session for return. */
     fun onHostStop() {
         if (released) return
+        // Backgrounding must not resurrect a scrub: drop the resume intent
+        // before the console's ON_STOP clearHoldBoosts() calls endSeekScrub().
+        scrubActive = false
+        resumeAfterScrub = false
+        player.setSeekParameters(SeekParameters.EXACT)
         if (player.playWhenReady || player.isPlaying) {
             reportNow()
             player.pause()
@@ -333,6 +525,13 @@ class PlayerController(
     fun stop() {
         if (released) return
         reportNow()
+        // Leaving while a trigger is held must not leave the next video paused
+        // with sync-point seeks (the composable scope may cancel the hold job
+        // before it calls endSeekScrub).
+        scrubActive = false
+        resumeAfterScrub = false
+        awaitingSeekFrame = false
+        player.setSeekParameters(SeekParameters.EXACT)
         player.stop()
         player.clearMediaItems()
         lastUrl = null
@@ -588,13 +787,20 @@ class PlayerController(
             player.seekTo(pending)
             pendingSeekMs = null
         }
-        maybeAutoSkip(player.currentPosition.coerceAtLeast(0L))
+        // During an L2/R2 scrub, currentPosition already reports the newest
+        // seek target while the surface still shows the previous frame. Keep
+        // the bar on the last rendered frame so both advance together.
+        val position = if (awaitingSeekFrame) {
+            _state.value.positionMs
+        } else {
+            player.currentPosition.coerceAtLeast(0L).also { maybeAutoSkip(it) }
+        }
         _state.update {
             it.copy(
                 isPlaying = player.isPlaying,
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
                 playbackState = player.playbackState,
-                positionMs = player.currentPosition.coerceAtLeast(0L),
+                positionMs = position,
                 durationMs = duration,
                 bufferedMs = buffered,
                 speed = player.playbackParameters.speed,
@@ -612,6 +818,9 @@ class PlayerController(
     private fun maybeAutoSkip(positionMs: Long) {
         val ui = viewModel.uiState.value
         if (ui.isLive || ui.isPreview || ui.currentPage == null || ui.skipRanges.isEmpty()) return
+        // Never fight the L2/R2 scrub: the hold is seeking through the same
+        // window on purpose and must not be yanked to the skip target.
+        if (SystemClock.elapsedRealtime() - lastScrubAt < 1_500L) return
         if (!player.isPlaying) return
         val range = ui.skipRanges.firstOrNull { skip ->
             val enabled = when (skip.kind) {

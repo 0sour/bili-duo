@@ -21,6 +21,14 @@ public abstract class AbsDanmakuSync {
     public abstract int getSyncState();
 
     /**
+     * Playback rate of the external clock. DFM advances its timer at this
+     * multiple of wall-clock time so scrolling stays in sync at 2x/3x/4x.
+     */
+    public float getPlaybackSpeed() {
+        return 1f;
+    }
+
+    /**
      * Get the threshold-time of timer synchronization
      * This value should be greater than or equal to 1000L
      *

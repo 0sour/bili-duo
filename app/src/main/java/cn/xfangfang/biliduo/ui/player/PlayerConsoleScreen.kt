@@ -4,6 +4,8 @@ package cn.xfangfang.biliduo.ui.player
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -61,6 +63,7 @@ import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.WatchLater
 import androidx.compose.material.icons.outlined.ThumbUp
@@ -106,6 +109,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import cn.xfangfang.biliduo.duo.DuoImeState
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -159,8 +165,11 @@ import cn.xfangfang.biliduo.ui.duo.restoreDuoFocus
 import cn.xfangfang.biliduo.ui.duo.restoreDuoFocusNow
 import cn.xfangfang.biliduo.ui.duo.readWindowBrightness
 import cn.xfangfang.biliduo.util.fixPic
+import cn.xfangfang.biliduo.util.saveScreenshot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val LocalHudOverlay = staticCompositionLocalOf { false }
 
@@ -189,7 +198,10 @@ private val DuoTextTertiary: Color @Composable get() =
     else DuoTheme.colors.tertiary
 private val DuoDivider: Color @Composable get() = DuoTheme.colors.outline
 
-private val speedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+private val speedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f)
+
+/** Official Bilibili VIP page; the app never starts an in-app purchase. */
+private const val BILI_VIP_URL = "https://big.bilibili.com/mobile/big-vip"
 
 /**
  * Bottom-screen player console. Owns no ExoPlayer: all transport commands go to
@@ -242,7 +254,120 @@ fun PlayerConsoleScreen(
             readWindowBrightness(hostWindow, context)
         )
     }
+    // Speed changes are layered: the touch long-press hold is transient and the
+    // L3/R3 latch survives until cancelled. L2/R2 are separate seek controls
+    // (continuous rewind / fast-forward), not speed changes.
+    var touchHoldSpeed by remember { mutableStateOf<Float?>(null) }
+    var latchBoostSpeed by remember { mutableStateOf<Float?>(null) }
+    /** true = R3 fast-forward latch, false = L3 slow-down latch. */
+    var latchBoostFast by remember { mutableStateOf(true) }
+    // Speed to restore when every boost is cleared.
     var speedBeforeBoost by remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    var seekHoldJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    fun captureBaseSpeedIfIdle() {
+        if (touchHoldSpeed == null && latchBoostSpeed == null) {
+            speedBeforeBoost = playback.speed
+        }
+    }
+
+    fun publishBoostSpeed() {
+        val target = touchHoldSpeed ?: latchBoostSpeed
+        controller.setSpeed(target ?: speedBeforeBoost)
+        controller.setBoostSpeed(target)
+    }
+
+    fun setTouchHold(target: Float?) {
+        if (target == null) {
+            if (touchHoldSpeed == null) return
+            touchHoldSpeed = null
+        } else {
+            captureBaseSpeedIfIdle()
+            touchHoldSpeed = target
+        }
+        publishBoostSpeed()
+    }
+
+    fun cancelSeekHold() {
+        seekHoldJob?.cancel()
+        seekHoldJob = null
+        controller.setSeekHint(0)
+    }
+
+    fun stopSeekHold() {
+        cancelSeekHold()
+        controller.endSeekScrub()
+    }
+
+    /**
+     * L2/R2 hold: scan backwards/forwards until released. The controller
+     * pauses and switches to sync-point seeks (mpv fast-seek / Telegram
+     * NEXT_SYNC / PREVIOUS_SYNC), waits for the rendered frame of each step so
+     * the bar and the picture stay together, then resumes on release.
+     */
+    fun startSeekHold(direction: Int) {
+        cancelSeekHold()
+        controller.beginSeekScrub(direction)
+        controller.setSeekHint(direction)
+        seekHoldJob = scope.launch {
+            while (true) {
+                if (!controller.seekStepAndAwaitFrame(direction * PLAYER_SEEK_STEP_MS)) {
+                    break
+                }
+                delay(PLAYER_SEEK_INTERVAL_MS)
+            }
+            // Stopped at 0/end while the key is still held. Keep the job
+            // reference so the key-up can still end the paused scrub.
+            controller.setSeekHint(0)
+        }
+    }
+
+    /**
+     * R3 steps fast-forward 2x -> 3x -> 4x; L3 steps slow-down
+     * 0.75x -> 0.5x. Once either latch is active, pressing the opposite
+     * stick button cancels it.
+     */
+    fun toggleLatchBoost(keyCode: Int) {
+        val wantsFast = keyCode == android.view.KeyEvent.KEYCODE_BUTTON_THUMBR
+        val current = latchBoostSpeed
+        if (current == null) {
+            captureBaseSpeedIfIdle()
+            latchBoostFast = wantsFast
+            latchBoostSpeed = if (wantsFast) {
+                PLAYER_BOOST_START_SPEED
+            } else {
+                PLAYER_SLOW_START_SPEED
+            }
+        } else if (latchBoostFast == wantsFast) {
+            latchBoostSpeed = if (wantsFast) {
+                nextPlaybackBoostSpeed(current)
+            } else {
+                nextPlaybackSlowSpeed(current)
+            }
+        } else {
+            latchBoostSpeed = null
+        }
+        publishBoostSpeed()
+    }
+
+    fun clearHoldBoosts() {
+        stopSeekHold()
+        if (touchHoldSpeed == null) return
+        touchHoldSpeed = null
+        controller.setSpeed(latchBoostSpeed ?: speedBeforeBoost)
+        controller.setBoostSpeed(latchBoostSpeed)
+    }
+
+    /** Picking a speed in the menu replaces the whole boost layer. */
+    fun openSpeedOverlay() {
+        stopSeekHold()
+        val hadBoost = touchHoldSpeed != null || latchBoostSpeed != null
+        touchHoldSpeed = null
+        latchBoostSpeed = null
+        controller.setBoostSpeed(null)
+        if (hadBoost) controller.setSpeed(speedBeforeBoost)
+        session.openOverlay(DuoOverlay.SPEED)
+    }
     androidx.compose.runtime.DisposableEffect(hostWindow) {
         val original = hostWindow?.attributes?.screenBrightness ?: -1f
         onDispose {
@@ -264,7 +389,6 @@ fun PlayerConsoleScreen(
     val nextPageFocus = remember { FocusRequester() }
     val qualityFocus = remember { FocusRequester() }
     val speedFocus = remember { FocusRequester() }
-    val volumeFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
     val danmakuSendFocus = remember { FocusRequester() }
     val likeFocus = remember { FocusRequester() }
@@ -374,6 +498,19 @@ fun PlayerConsoleScreen(
 
     fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    fun captureScreenshot() {
+        scope.launch {
+            val bitmap = controller.captureVideoFrame()
+            if (bitmap == null) {
+                toast("当前画面无法截图")
+                return@launch
+            }
+            val uri = withContext(Dispatchers.IO) { saveScreenshot(context, bitmap) }
+            bitmap.recycle()
+            toast(if (uri == null) "截图保存失败" else "截图已保存到相册")
+        }
     }
 
     LaunchedEffect(sleepDeadlineMs) {
@@ -589,11 +726,36 @@ fun PlayerConsoleScreen(
     }
 
     // Settings defaults apply when a video/page is opened; changing speed in
-    // the console only affects this video and is not written back.
+    // the console only affects this video and is not written back. A new page
+    // also drops any boost left over from the previous video.
     LaunchedEffect(ui.videoInfo?.bvid, ui.currentPage?.cid, source) {
         if (ui.currentPage != null) {
-            controller.setSpeed(videoPreferenceManager.load().speed)
+            val defaultSpeed = videoPreferenceManager.load().speed
+            stopSeekHold()
+            touchHoldSpeed = null
+            latchBoostSpeed = null
+            latchBoostFast = true
+            speedBeforeBoost = defaultSpeed
+            controller.setBoostSpeed(null)
+            controller.setSpeed(defaultSpeed)
         }
+    }
+
+    // A modal takes focus away from the player, so releases of held L2/R2 may
+    // never reach this screen. Drop transient holds when a menu opens.
+    LaunchedEffect(overlay) {
+        if (overlay != null) clearHoldBoosts()
+    }
+
+    // Same safety net when the window host stops (background/home): a lost
+    // key-up must not leave the player stuck at 2x.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) clearHoldBoosts()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(focusEpoch) {
@@ -1293,16 +1455,32 @@ fun PlayerConsoleScreen(
 
                 if (ui.isPreview) {
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = if (playback.ended) {
-                            ui.previewToast.ifBlank { "试看结束 · 完整内容需要大会员" }
-                        } else {
-                            "试看片段 · 完整内容需要大会员"
-                        },
-                        color = DuoPink,
-                        fontSize = 9.5.sp,
-                        maxLines = 2,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (playback.ended) {
+                                ui.previewToast.ifBlank { "试看结束 · 完整内容需要大会员" }
+                            } else {
+                                "试看片段 · 完整内容需要大会员"
+                            },
+                            color = DuoPink,
+                            fontSize = 9.5.sp,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "了解大会员 ›",
+                            color = DuoPink,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .duoClickable {
+                                    session.openOverlay(DuoOverlay.VIP_GUIDE)
+                                }
+                                .padding(horizontal = 3.dp, vertical = 2.dp),
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(5.dp))
@@ -1599,7 +1777,7 @@ fun PlayerConsoleScreen(
                         modifier = chipDown.then(Modifier.focusRequester(speedFocus)),
                         onClick = {
                             pendingOverlayFocus = speedFocus
-                            session.openOverlay(DuoOverlay.SPEED)
+                            openSpeedOverlay()
                         },
                     )
                     ConsoleChip(
@@ -1608,14 +1786,11 @@ fun PlayerConsoleScreen(
                         modifier = chipDown,
                         onClick = { vm.toggleDanmaku() },
                     )
-                    ConsoleChip(
-                        text = "音量 ${(playback.volume * 100).toInt()}%",
-                        active = false,
-                        modifier = chipDown.then(Modifier.focusRequester(volumeFocus)),
-                        onClick = {
-                            pendingOverlayFocus = volumeFocus
-                            session.openOverlay(DuoOverlay.VOLUME)
-                        },
+                    ConsoleIconChip(
+                        icon = Icons.Outlined.PhotoCamera,
+                        description = "截图",
+                        modifier = chipDown,
+                        onClick = { captureScreenshot() },
                     )
                     ConsoleIconChip(
                         icon = Icons.Filled.Settings,
@@ -1741,12 +1916,8 @@ fun PlayerConsoleScreen(
                 Text(
                     text = "方向键选择 · ${gamepadStyle.confirmLabel} 确认 · " +
                         "${gamepadStyle.backLabel} 返回\n" +
-                        if (selectedTab == TAB_COMMENTS) {
-                            "LB/RB 切 tab · L2/R2 评论排序 · " +
-                                "${gamepadStyle.actionLabel} 弹幕 · START 弹幕/字幕"
-                        } else {
-                            "LB/RB 切换 tab · ${gamepadStyle.actionLabel} 弹幕 · START 弹幕/字幕"
-                        },
+                        "LB/RB 切 tab · L2/R2 按住快退/快进 · " +
+                        "${gamepadStyle.actionLabel} 弹幕 · START 弹幕/字幕",
                     color = DuoTextTertiary,
                     fontSize = 9.5.sp,
                     lineHeight = 14.sp,
@@ -2085,11 +2256,12 @@ fun PlayerConsoleScreen(
                                 singleMenuOpen = true
                             },
                             onQuality = { session.openOverlay(DuoOverlay.QUALITY) },
-                            onSpeed = { session.openOverlay(DuoOverlay.SPEED) },
+                            onSpeed = { openSpeedOverlay() },
                             onOpenMenu = {
                                 singleMenuTab = 0
                                 singleMenuOpen = true
                             },
+                            onCaptureScreenshot = { captureScreenshot() },
                             onBrightness = { value ->
                                 gestureBrightness = value
                                 hostWindow?.let { window ->
@@ -2099,14 +2271,7 @@ fun PlayerConsoleScreen(
                                 }
                             },
                             onVolume = { controller.setVolume(it) },
-                            onSpeedBoost = { target ->
-                                if (target == null) {
-                                    controller.setSpeed(speedBeforeBoost)
-                                } else {
-                                    speedBeforeBoost = playback.speed
-                                    controller.setSpeed(target)
-                                }
-                            },
+                            onSpeedBoost = { target -> setTouchHold(target) },
                         ),
                     )
                 }
@@ -2145,7 +2310,7 @@ fun PlayerConsoleScreen(
                                     value = videoSpeedLabel(playback.speed),
                                     chevron = true,
                                     hudStyle = singleFullscreen,
-                                    onClick = { session.openOverlay(DuoOverlay.SPEED) },
+                                    onClick = { openSpeedOverlay() },
                                 )
                                 SingleMenuActionRow(
                                     label = "音轨",
@@ -2458,6 +2623,16 @@ fun PlayerConsoleScreen(
                                     hudStyle = singleFullscreen,
                                     onClick = { shareVideo() },
                                 )
+                                SingleMenuActionRow(
+                                    label = "截图",
+                                    value = "保存当前画面",
+                                    chevron = true,
+                                    hudStyle = singleFullscreen,
+                                    onClick = {
+                                        singleMenuOpen = false
+                                        captureScreenshot()
+                                    },
+                                )
                                 SingleMenuSectionLabel(
                                     text = if (ui.isPgc) {
                                         "番剧不提供下载；播放/弹幕/字幕在上方标签页"
@@ -2480,10 +2655,67 @@ fun PlayerConsoleScreen(
             .fillMaxSize()
             .background(DuoBg)
             .onPreviewKeyEvent { event ->
-                if (overlay != null || event.type != KeyEventType.KeyDown) {
+                val code = event.key.nativeKeyCode
+                val isDown = event.type == KeyEventType.KeyDown
+                val isUp = event.type == KeyEventType.KeyUp
+                // L2/R2 hold: continuous rewind / fast-forward. The key-up is
+                // always consumed so a release after a menu opened cannot leak
+                // into the UI.
+                if (code == android.view.KeyEvent.KEYCODE_BUTTON_L2 ||
+                    code == android.view.KeyEvent.KEYCODE_BUTTON_R2
+                ) {
+                    return@onPreviewKeyEvent when {
+                        isUp -> {
+                            // The job may have finished at 0/end while the key
+                            // was still held; the non-null reference must still
+                            // end the paused scrub and resume playback.
+                            val wasHeld = seekHoldJob != null
+                            if (wasHeld) stopSeekHold()
+                            wasHeld
+                        }
+                        isDown && event.nativeKeyEvent.repeatCount > 0 ->
+                            seekHoldJob != null
+                        isDown -> {
+                            if (overlay == null && !ui.isLive &&
+                                AppSettings.holdFastForward
+                            ) {
+                                startSeekHold(
+                                    if (code == android.view.KeyEvent.KEYCODE_BUTTON_L2) {
+                                        -1
+                                    } else {
+                                        1
+                                    }
+                                )
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                }
+                // L3/R3 persistent speed: R3 steps fast-forward up, L3 steps
+                // slow-down down, and the opposite button cancels. No setting.
+                if (code == android.view.KeyEvent.KEYCODE_BUTTON_THUMBL ||
+                    code == android.view.KeyEvent.KEYCODE_BUTTON_THUMBR
+                ) {
+                    return@onPreviewKeyEvent when {
+                        isDown && event.nativeKeyEvent.repeatCount == 0 -> {
+                            if (overlay == null && !ui.isLive) {
+                                toggleLatchBoost(code)
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        isDown -> true
+                        else -> false
+                    }
+                }
+                if (overlay != null || !isDown) {
                     false
                 } else {
-                    when (event.key.nativeKeyCode) {
+                    when (code) {
                         android.view.KeyEvent.KEYCODE_BUTTON_L1 -> {
                             cycleTab(-1)
                             true
@@ -2491,30 +2723,6 @@ fun PlayerConsoleScreen(
                         android.view.KeyEvent.KEYCODE_BUTTON_R1 -> {
                             cycleTab(1)
                             true
-                        }
-                        android.view.KeyEvent.KEYCODE_BUTTON_L2 -> {
-                            if (selectedTab == TAB_COMMENTS) {
-                                applyCommentSort(3)
-                                scope.launch {
-                                    delay(80L)
-                                    runCatching { commentHotFocus.requestFocus() }
-                                }
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                        android.view.KeyEvent.KEYCODE_BUTTON_R2 -> {
-                            if (selectedTab == TAB_COMMENTS) {
-                                applyCommentSort(2)
-                                scope.launch {
-                                    delay(80L)
-                                    runCatching { commentLatestFocus.requestFocus() }
-                                }
-                                true
-                            } else {
-                                false
-                            }
                         }
                         android.view.KeyEvent.KEYCODE_BUTTON_X,
                         android.view.KeyEvent.KEYCODE_X -> {
@@ -2645,7 +2853,7 @@ fun PlayerConsoleScreen(
                             onFocus = { qualityFocusedRow = index },
                             onClick = {
                                 if (vipLocked) {
-                                    toast("该清晰度需要大会员")
+                                    session.openOverlay(DuoOverlay.VIP_GUIDE)
                                 } else {
                                     session.closeOverlay()
                                     if (quality.quality != ui.currentQuality?.quality) {
@@ -2718,6 +2926,49 @@ fun PlayerConsoleScreen(
                         },
                     )
                 }
+            }
+        }
+    }
+
+    if (overlay == DuoOverlay.VIP_GUIDE) {
+        val vipFocus = remember { FocusRequester() }
+        LaunchedEffect(focusEpoch) {
+            delay(120L)
+            runCatching { vipFocus.requestFocus() }
+        }
+        OverlayCard(
+            title = "大会员专享",
+            onDismiss = { session.closeOverlay() },
+            hudStyle = singleScreen && singleFullscreen,
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    text = "当前清晰度或内容需要大会员。请在哔哩哔哩官方渠道开通后重试，本应用不提供内购。",
+                    color = DuoTextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+                )
+                Spacer(Modifier.height(6.dp))
+                OverlayRow(
+                    label = "打开哔哩哔哩官方开通页",
+                    selected = false,
+                    focusRequester = vipFocus,
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(BILI_VIP_URL))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                        session.closeOverlay()
+                    },
+                )
+                OverlayRow(
+                    label = "关闭",
+                    selected = false,
+                    onClick = { session.closeOverlay() },
+                )
             }
         }
     }
@@ -3704,7 +3955,7 @@ fun PlayerConsoleScreen(
                                     onClick = {
                                         when {
                                             !track.supported -> toast("此设备无法解码${track.label}音轨")
-                                            vipLocked -> toast("该音轨需要大会员")
+                                            vipLocked -> session.openOverlay(DuoOverlay.VIP_GUIDE)
                                             else -> vm.selectAudio(track)
                                         }
                                     },

@@ -4,6 +4,25 @@
 `*.apk`），需要时本地 `./gradlew assembleDebug` / `assembleRelease` 生成，或从
 GitHub Releases 下载。
 
+## 0.2.0-rc67（2026-12-03，第十二版测试版）
+
+- `bili-duo-0.2.0-rc67-release.apk`
+  - R8 minify，正式 release keystore 签名；可覆盖安装同 key 的 rc65。
+  - 大小：4,656,848 字节
+  - APK SHA-256：`83dab173a58c6ca258338064965ab4d198d37a05d99e13a63ae9d7260ac6054c`
+
+rc67 变更：
+- 新增私信只读：会话列表（头像/昵称/最后消息/未读）与只读消息流，可向前翻
+  旧消息；不发送、不改变未读状态。
+- 新增播放器截图：双屏下屏相机按钮（原音量 chip 位置）、单屏全屏 HUD 右上角、
+  单屏右侧菜单，保存到 `Pictures/Bili-Duo`（只含视频帧）。
+- 新增 PGC 大会员引导：会员锁定项与试看提示可打开官方页面，不做内购。
+- 手柄 L2/R2 按住改为暂停 + 关键帧扫描，画面与进度条同步；R3/L3 保持倍速。
+- 修复视频开头弹幕消失、不透明度 70%/100% 闪烁、设置「播放」分类无法进入
+  右侧选项；DFM 弹幕随倍速同步。
+- 327 单测通过；Duo 复测无明显 bug。
+- 发布页：https://github.com/0sour/bili-duo/releases/tag/v0.2.0-rc67
+
 ## 0.2.0-rc64（2026-11-26，第十版测试版）
 
 - `bili-duo-0.2.0-rc64-release.apk`

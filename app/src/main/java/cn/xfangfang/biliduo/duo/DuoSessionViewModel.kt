@@ -35,6 +35,8 @@ enum class DuoOverlay {
     COIN,
     FAVORITE,
     IMAGE,
+    /** Official-channel guidance for VIP-only content; no in-app purchase. */
+    VIP_GUIDE,
     /** App-level update sheet, available while browsing (not only in a player). */
     UPDATE,
 }

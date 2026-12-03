@@ -90,7 +90,16 @@ public class DrawHandler extends Handler {
 
     private boolean quitFlag = true;
 
-    private long mTimeBase;
+    /**
+     * Media clock anchor: the timer advances at [mPlaybackSpeed] times
+     * wall-clock time, starting from [mSpeedAnchorMedia] at
+     * [mSpeedAnchorUptime]. Re-anchored on seek/resume/speed changes.
+     */
+    private long mSpeedAnchorMedia;
+
+    private long mSpeedAnchorUptime;
+
+    private float mPlaybackSpeed = 1f;
 
     private boolean mReady;
 
@@ -197,7 +206,7 @@ public class DrawHandler extends Handler {
         int what = msg.what;
         switch (what) {
             case PREPARE:
-                mTimeBase = SystemClock.uptimeMillis();
+                anchorMediaClock(SystemClock.uptimeMillis(), 0);
                 if (mParser == null || !mDanmakuView.isViewReady()) {
                     sendEmptyMessageDelayed(PREPARE, 100);
                 } else {
@@ -247,8 +256,7 @@ public class DrawHandler extends Handler {
                     quitFlag = true;
                     quitUpdateThread();
                     Long position = (Long) msg.obj;
-                    long deltaMs = position - timer.currMillisecond;
-                    mTimeBase -= deltaMs;
+                    anchorMediaClock(SystemClock.uptimeMillis(), position);
                     timer.update(position);
                     mContext.mGlobalFlagValues.updateMeasureFlag();
                     if (drawTask != null)
@@ -261,7 +269,7 @@ public class DrawHandler extends Handler {
                 if (mReady) {
                     mRenderingState.reset();
                     mDrawTimes.clear();
-                    mTimeBase = SystemClock.uptimeMillis() - pausedPosition;
+                    anchorMediaClock(SystemClock.uptimeMillis(), pausedPosition);
                     timer.update(pausedPosition);
                     removeMessages(RESUME);
                     sendEmptyMessage(UPDATE);
@@ -503,8 +511,9 @@ public class DrawHandler extends Handler {
             return 0;
         }
         mInSyncAction = true;
+        refreshSpeedAnchor(startMS);
         long d = 0;
-        long time = startMS - mTimeBase;
+        long time = mediaTimeAt(startMS);
         if (mNonBlockModeEnable) {
             if (mCallback != null) {
                 mCallback.updateTimer(timer);
@@ -519,9 +528,12 @@ public class DrawHandler extends Handler {
         } else {
             long gapTime = time - timer.currMillisecond;
             long averageTime = Math.max(mFrameUpdateRate, getAverageRenderingTime());
+            long advance;
             if (gapTime > 2000 || mRenderingState.consumingTime > mCordonTime || averageTime > mCordonTime) {
                 d = gapTime;
                 gapTime = 0;
+                // Catch-up already covers a media-time gap; do not scale it again.
+                advance = d;
             } else {
                 d = averageTime + gapTime / mFrameUpdateRate;
                 d = Math.max(mFrameUpdateRate, d);
@@ -532,9 +544,11 @@ public class DrawHandler extends Handler {
                 }
                 gapTime -= d;
                 mLastDeltaTime = d;
+                // d is wall-clock milliseconds; the timer runs in media time.
+                advance = (long) (d * mPlaybackSpeed);
             }
             mRemainingTime = gapTime;
-            timer.add(d);
+            timer.add(advance);
             if (mCallback != null) {
                 mCallback.updateTimer(timer);
             }
@@ -543,6 +557,35 @@ public class DrawHandler extends Handler {
 
         mInSyncAction = false;
         return d;
+    }
+
+    /** Playback rate supplied by the external player; clamped to sanity. */
+    private float currentPlaybackSpeed() {
+        AbsDanmakuSync sync = mContext == null ? null : mContext.danmakuSync;
+        float speed = sync == null ? 1f : sync.getPlaybackSpeed();
+        return Math.max(0.1f, Math.min(8f, speed));
+    }
+
+    private long mediaTimeAt(long uptime) {
+        return mSpeedAnchorMedia
+                + (long) ((uptime - mSpeedAnchorUptime) * mPlaybackSpeed);
+    }
+
+    private void anchorMediaClock(long uptime, long mediaTime) {
+        mSpeedAnchorUptime = uptime;
+        mSpeedAnchorMedia = mediaTime;
+        mPlaybackSpeed = currentPlaybackSpeed();
+    }
+
+    /** Keep the media clock continuous when the player changes speed. */
+    private void refreshSpeedAnchor(long uptime) {
+        float speed = currentPlaybackSpeed();
+        if (Math.abs(speed - mPlaybackSpeed) > 0.001f) {
+            long now = mediaTimeAt(uptime);
+            mSpeedAnchorUptime = uptime;
+            mSpeedAnchorMedia = now;
+            mPlaybackSpeed = speed;
+        }
     }
 
     private void syncTimerIfNeeded() {
@@ -733,7 +776,7 @@ public class DrawHandler extends Handler {
                             }
                             drawTask.requestSync(fromTime, toTime, offset);
                             timer.update(toTime);
-                            mTimeBase -= offset;
+                            anchorMediaClock(SystemClock.uptimeMillis(), toTime);
                             mRemainingTime = 0;
                         }
                     } else if (syncState == AbsDanmakuSync.SYNC_STATE_HALT) {
@@ -880,7 +923,7 @@ public class DrawHandler extends Handler {
         if (quitFlag || !mInWaitingState) {
             return timer.currMillisecond - mRemainingTime;
         }
-        return SystemClock.uptimeMillis() - mTimeBase;
+        return mediaTimeAt(SystemClock.uptimeMillis());
     }
 
     public void clearDanmakusOnScreen() {

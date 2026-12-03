@@ -610,6 +610,76 @@ class BilibiliRepository(
         }.onFailure { Log.e(BilibiliApp.TAG, "getMessagePage failed: kind=$kind", it) }
     }
 
+    /** Read-only private-message sessions. */
+    suspend fun getChatSessions(beginTs: Long = 0L): Result<ChatSessionPage> {
+        if (BilibiliApi.parseSelfMid() == null) return Result.failure(Exception("请先登录"))
+        return runCatching {
+            val response = api.getChatSessions(beginTs = beginTs)
+            if (response.code != 0) throw Exception(response.message)
+            val data = response.data
+            val sessions = data?.session_list.orEmpty()
+                .filter { it.session_type == 1 }
+            ChatSessionPage(
+                items = sessions,
+                hasMore = (data?.has_more ?: 0) != 0,
+                nextBeginTs = if ((data?.has_more ?: 0) != 0) {
+                    System.currentTimeMillis() * 1000L
+                } else {
+                    0L
+                },
+            )
+        }.onFailure { Log.e(BilibiliApp.TAG, "getChatSessions failed", it) }
+    }
+
+    /** Batch display names/avatars for conversation rows that lack account_info. */
+    suspend fun getChatUserCards(uids: List<Long>): Result<Map<Long, ChatUserCard>> {
+        if (uids.isEmpty()) return Result.success(emptyMap())
+        return runCatching {
+            val response = api.getChatUserCards(uids = uids.distinct().joinToString(","))
+            if (response.code != 0) throw Exception(response.message)
+            response.data.orEmpty()
+                .filter { it.mid > 0L && !it.name.isNullOrBlank() }
+                .associate { card ->
+                    card.mid to ChatUserCard(
+                        name = card.name.orEmpty(),
+                        face = card.face.orEmpty(),
+                    )
+                }
+        }.onFailure { Log.e(BilibiliApp.TAG, "getChatUserCards failed", it) }
+    }
+
+    /**
+     * Read-only chat history. The first page is the latest ~30 messages;
+     * pass the previous page's [ChatMessagePage.nextSeqno] as [endSeqno]
+     * to load older ones.
+     */
+    suspend fun getChatMessages(
+        talkerId: Long,
+        sessionType: Int = 1,
+        endSeqno: Long? = null,
+    ): Result<ChatMessagePage> {
+        if (BilibiliApi.parseSelfMid() == null) return Result.failure(Exception("请先登录"))
+        return runCatching {
+            val response = api.getChatMessages(
+                talkerId = talkerId,
+                sessionType = sessionType,
+                endSeqno = endSeqno,
+            )
+            if (response.code != 0) throw Exception(response.message)
+            val data = response.data
+            val messages = data?.messages.orEmpty()
+            ChatMessagePage(
+                items = messages.sortedBy { it.msg_seqno },
+                hasMore = (data?.has_more ?: 0) != 0,
+                // `min_seqno` is the backwards cursor; fall back to the oldest
+                // item if the server omits it.
+                nextSeqno = data?.min_seqno?.takeIf { it > 0L }
+                    ?: messages.minOfOrNull { it.msg_seqno }
+                    ?: 0L,
+            )
+        }.onFailure { Log.e(BilibiliApp.TAG, "getChatMessages failed", it) }
+    }
+
     suspend fun getVideoBvidByAid(aid: Long): Result<String> {
         return runCatching {
             val response = api.getVideoInfoByAid(aid)

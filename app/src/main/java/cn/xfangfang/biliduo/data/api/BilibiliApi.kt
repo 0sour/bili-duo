@@ -306,6 +306,31 @@ interface BilibiliApi {
         @Query("like_time") likeTime: Long = 0,
     ): ApiResponse<MsgLikeData>
 
+    // ---- Private messages (read-only) ----
+
+    @GET("https://api.vc.bilibili.com/account/v1/user/cards")
+    suspend fun getChatUserCards(
+        @Query("uids") uids: String,
+    ): ApiResponse<List<ChatUserCardData>>
+
+    @GET("https://api.vc.bilibili.com/session_svr/v1/session_svr/new_sessions")
+    suspend fun getChatSessions(
+        @Query("begin_ts") beginTs: Long = 0,
+        @Query("mobi_app") mobiApp: String = "web",
+    ): ApiResponse<ChatSessionListData>
+
+    @GET("https://api.vc.bilibili.com/svr_sync/v1/svr_sync/fetch_session_msgs")
+    suspend fun getChatMessages(
+        @Query("talker_id") talkerId: Long,
+        @Query("session_type") sessionType: Int = 1,
+        @Query("begin_seqno") beginSeqno: Long = 0,
+        /** Pass the previous page's `min_seqno` to walk backwards in history. */
+        @Query("end_seqno") endSeqno: Long? = null,
+        @Query("size") size: Int = 30,
+        @Query("sender_device_id") senderDeviceId: Int = 1,
+        @Query("mobi_app") mobiApp: String = "web",
+    ): ApiResponse<ChatMessageListData>
+
     // ---- PGC timeline ----
 
     @GET("pgc/web/timeline")
@@ -1002,12 +1027,16 @@ interface BilibiliApi {
                     val orig = chain.request()
                     val url = orig.url.toString()
                     val isLiveApi = url.contains("api.live.bilibili.com")
+                    // Private-message endpoints live on api.vc.bilibili.com and
+                    // need the login cookies; do not treat them as CDN.
+                    val isVcApi = url.contains("api.vc.bilibili.com")
                     val isCdn = !url.contains("api.bilibili.com") &&
                         !url.contains("passport.bilibili.com") &&
-                        !isLiveApi
+                        !isLiveApi &&
+                        !isVcApi
                     val isLiveCdn = isCdn && url.contains("bilivideo.com") && url.contains("/live")
                     val isSpaceApi = !isCdn && ((url.contains("/x/space/") && !url.contains("acc/info")) || url.contains("/web-space/"))
-                    val isMsgApi = !isCdn && url.contains("/x/msgfeed/")
+                    val isMsgApi = !isCdn && (url.contains("/x/msgfeed/") || isVcApi)
                     val spaceOrigin = "https://space.bilibili.com"
                     val liveOrigin = "https://live.bilibili.com"
                     val msgOrigin = "https://message.bilibili.com"
