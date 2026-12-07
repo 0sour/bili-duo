@@ -1,21 +1,21 @@
 {
-  "versionCode": 70,
-  "versionName": "0.2.0-rc67",
-  "tag": "v0.2.0-rc67",
+  "versionCode": 73,
+  "versionName": "0.2.0-rc70",
+  "tag": "v0.2.0-rc70",
   "downloads": [
     {
       "name": "cn",
-      "url": "https://bili-duo.sourden.xyz/releases/bili-duo-0.2.0-rc67-release.apk"
+      "url": "https://bili-duo.sourden.xyz/releases/bili-duo-0.2.0-rc70-release.apk"
     },
     {
       "name": "github",
-      "url": "https://github.com/0sour/bili-duo/releases/download/v0.2.0-rc67/bili-duo-0.2.0-rc67-release.apk"
+      "url": "https://github.com/0sour/bili-duo/releases/download/v0.2.0-rc70/bili-duo-0.2.0-rc70-release.apk"
     }
   ],
-  "size": 4656848,
-  "sha256": "83dab173a58c6ca258338064965ab4d198d37a05d99e13a63ae9d7260ac6054c",
-  "notes": "· 私信只读：个人页新增「私信」，会话列表显示头像/昵称/最后消息/未读，可进入只读消息流并向前翻旧消息；不发送、不改变未读状态\n· 播放器截图：双屏下屏相机按钮（原音量 chip 位置）、单屏全屏 HUD 右上角、单屏右侧菜单均可截图，保存到 Pictures/Bili-Duo（只含视频帧，不含弹幕/字幕/UI）\n· PGC 大会员引导：清晰度/音轨的会员锁定项与「试看」提示可打开官方大会员页面，不做内购\n· 手柄：L2 按住快退 / R2 按住快进改为暂停 + 关键帧扫描，画面与进度条同步；R3 保持 2x→3x→4x，L3 慢放 0.75x→0.5x，按对侧取消；旧 L2/R2 评论排序快捷键移除\n· 修复视频开头弹幕消失（DFM 固定视口 + 禁用位置自动同步）与不透明度 70%/100% 闪烁（禁用 drawing cache）；DFM 弹幕随 2x–4x 倍速同步，分栏↔全屏滚动不再中途消失\n· 修复设置左侧「播放」分类按确认/右方向无法进入右侧选项\n· 327 单测通过；rc67 release 可覆盖安装 rc65（同 release key）",
-  "publishedAt": "2026-12-03T06:50:00Z",
+  "size": 4668412,
+  "sha256": "91839f889608469f9e18d5c8a08ec4639865f1abf854a74f7cc8c9c3ec895e2a",
+  "notes": "· 合并 rc68/rc69/rc70：弹幕按视频时间轴显示，打开/刷新/seek/快进快退后不再从右侧重新入场；暂停、开关弹幕、卡顿、续播、进 UP 主页返回后继续滚动；暂停时开关弹幕保持冻结\n· 按住 L2/R2 快退/快进：45s 回退缓冲、扫描期间不闪 loading、步长 4s→8s→15s 加速，上屏显示当前/总时长\n· 自动连播结束前 12s 预取下一分P/剧集 playurl + 弹幕，切页弹幕立即显示\n· 设置→网络新增「弱网自动降清晰度」（默认关）：30s 内两次重缓冲降一档并提示，跳过 4K/HDR/1080P+，手动换清晰度后重新计\n· 单屏全屏进度条拖动显示 160×90 目标帧 + 时间；分栏和双屏不显示\n· 播放健壮性：音频焦点、DASH 备份 CDN 轮换、下载 Range/最终大小校验与多段 durl 明确失败、直播重连指数退避 + host 轮换\n· 356 单测通过；rc70 release 可覆盖安装 rc67（同 release key）",
+  "publishedAt": "2026-12-07T12:50:11Z",
   "minSdk": 24,
   "channel": "beta"
 }

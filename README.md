@@ -10,30 +10,32 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.0--rc67-FB7299">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.0--rc70-FB7299">
   <img alt="status" src="https://img.shields.io/badge/status-test%20build-orange">
   <img alt="Android" src="https://img.shields.io/badge/Android-24%2B-3DDC84?logo=android&logoColor=white">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-1.9.23-7F52FF?logo=kotlin&logoColor=white">
   <img alt="Compose" src="https://img.shields.io/badge/Jetpack%20Compose-2024.04-4285F4?logo=jetpackcompose&logoColor=white">
   <img alt="Media3" src="https://img.shields.io/badge/Media3-1.4.1-FF6D00">
-  <img alt="tests" src="https://img.shields.io/badge/tests-327%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/tests-356%20passing-brightgreen">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
 </p>
 
 上屏只负责视频画面，下屏用一块 `Presentation` 承载完整 UI；手柄和触摸共用同一棵
 Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，也没有上屏 OSD。
 
-> 当前版本：**0.2.0-rc67**（versionCode 70，第十二版测试版）
-> 下载：https://github.com/0sour/bili-duo/releases/tag/v0.2.0-rc67
+> 当前版本：**0.2.0-rc70**（versionCode 73，第十三版测试版）
+> 下载：https://github.com/0sour/bili-duo/releases/tag/v0.2.0-rc70
 > 国内下载站：https://bili-duo.sourden.xyz/
-> 状态：功能完整的 **测试版**，327 个单元测试通过；rc67 新增**私信只读**（会话
-> 列表 + 历史消息 + 向前翻页）、**播放器截图**（双屏相机按钮 / 单屏全屏 HUD /
-> 单屏菜单，保存到 Pictures/Bili-Duo）与 **PGC 大会员引导**（只跳官方页面，
-> 不做内购）；修复视频开头弹幕消失、弹幕不透明度闪烁和设置「播放」分类无法
-> 进入右侧选项；rc66 的 L2/R2 按住快退/快进改为暂停 + 关键帧扫描，画面与
-> 进度条同步，R3/L3 保持倍速。rc65 的单屏模式、rc64 的消息中心/新番时间表、
-> rc63 的 DFM 弹幕引擎及 rc50–rc65 的上下屏交换、番剧/影视索引、音轨/HDR/4K、
-> 追番追剧、视频合集与弹幕过滤继续保留。
+> 状态：功能完整的 **测试版**，356 个单元测试通过。rc70 合并 rc68/rc69/rc70
+> 三批改动：弹幕按视频时间轴显示，打开/刷新/seek/快进快退后不再从右侧重新
+> 入场，暂停、开关弹幕、卡顿、续播和进 UP 主页返回后继续滚动；L2/R2 按住
+> 快退/快进改为 45s 回退缓冲 + 关键帧扫描，上屏显示当前/总时间；自动连播
+> 结束前 12s 预取下一分P/剧集；设置→网络新增弱网自动降清晰度（默认关）；
+> 单屏全屏进度条拖动显示缩略图；播放器增加音频焦点、DASH 备份 CDN、下载
+> 完整性校验和直播重连退避。rc67 的私信只读、播放器截图、PGC 大会员引导，
+> 以及 rc65 的单屏模式、rc64 的消息中心/新番时间表、rc63 的 DFM 弹幕引擎
+> 和 rc50–rc66 的上下屏交换、番剧/影视索引、音轨/HDR/4K、追番追剧、视频
+> 合集与弹幕过滤继续保留。
 
 ## 界面预览
 
@@ -371,6 +373,16 @@ Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，
     （禁用 drawing cache）；修复设置左侧「播放」分类按确认/右方向无法进入
     右侧选项；L2/R2 扫描改为暂停 + 关键帧 seek（`NEXT_SYNC`/`PREVIOUS_SYNC`），
     进度条只在画面换帧后前进。327 单测通过；Duo 复测无明显 bug。
+  - rc70 第十三版测试版：合并 rc68/rc69/rc70 三批改动。弹幕按视频时间轴显示，
+    打开/刷新/seek/快进快退后不再从右侧重新入场；暂停、开关弹幕、卡顿、续播、
+    进 UP 主页返回后继续滚动；暂停时开关弹幕保持冻结。L2/R2 按住快退/快进
+    增加 45s 回退缓冲、扫描期间不闪 loading、步长 4/8/15s 加速，上屏显示当前
+    时间和总时长。自动连播结束前 12s 预取下一分P/剧集的 playurl 和弹幕。
+    设置→网络新增弱网自动降清晰度（默认关）：30s 内两次重缓冲降一档并提示，
+    手动换清晰度后重新计。单屏全屏进度条拖动显示 160×90 目标帧和时间；分栏
+    与双屏不显示。播放器增加音频焦点、DASH 备份 CDN 轮换、下载 Range/最终
+    大小校验与多段 durl 明确失败、直播重连指数退避 + host 轮换。356 单测
+    通过；rc70 release 可覆盖安装 rc67（同 release key）。
   - 登录、个人中心、历史/收藏/关注只读浏览；弹幕发送→撤回闭环。
 
 ### 未实现（代码层面）

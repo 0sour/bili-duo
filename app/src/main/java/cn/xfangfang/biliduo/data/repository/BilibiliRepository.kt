@@ -1271,7 +1271,22 @@ class BilibiliRepository(
                         Log.d(BilibiliApp.TAG, "getPlayUrl durl[$i]: size=${d.size} len=${d.length} url=${d.url.take(100)}...")
                     }
                 }
-                val url = playUrl?.durl?.firstOrNull()?.url
+                val actualQuality = playUrl?.quality ?: 0
+                // The download picker lists DASH qualities (4K/HDR/60fps) but
+                // `fnval=1` may silently answer with a lower durl quality. A
+                // mislabeled file is worse than a clear failure.
+                if (qn > 0 && actualQuality > 0 && actualQuality < qn) {
+                    throw Exception("该清晰度暂不支持下载，请选择较低清晰度")
+                }
+                val segments = playUrl?.durl.orEmpty()
+                // `fnval=1` can return several durl segments for long videos.
+                // Taking only the first one produced a file that looked
+                // complete but held just the beginning. Fail loudly until the
+                // downloader can concatenate segments or mux DASH.
+                if (segments.size > 1) {
+                    throw Exception("该视频需要分段下载，当前版本暂不支持")
+                }
+                val url = segments.firstOrNull()?.url
                     ?: throw Exception("No playable URL")
                 url
             } else {
@@ -1355,6 +1370,41 @@ class BilibiliRepository(
                 }
             }.onFailure { Log.e(BilibiliApp.TAG, "getPlayUrlDash exception", it) }
         }
+    }
+
+    /**
+     * Sprite-sheet thumbnails for the single-screen progress bar. Metadata is
+     * tiny and reused across split/fullscreen, so keep an eight-video LRU in
+     * the process-wide companion cache. The JPEG sheets themselves are cached
+     * by Coil, not here.
+     */
+    suspend fun getVideoShot(bvid: String, cid: Long): Result<VideoShotData> {
+        if (bvid.isBlank() || cid <= 0L) {
+            return Result.failure(IllegalArgumentException("无效的视频信息"))
+        }
+        synchronized(videoShotLock) { videoShotCache[cid] }?.let {
+            return Result.success(it)
+        }
+        return runCatching {
+            val response = api.getVideoShot(bvid = bvid, cid = cid)
+            if (response.code != 0) throw Exception(response.message)
+            val data = response.data ?: throw Exception("无缩略图")
+            if (data.resolvedImages.isEmpty() || data.index.isNullOrEmpty()) {
+                throw Exception("无缩略图")
+            }
+            if ((data.imgXLen ?: 0) <= 0 || (data.imgYLen ?: 0) <= 0 ||
+                (data.imgXSize ?: 0) <= 0 || (data.imgYSize ?: 0) <= 0
+            ) {
+                throw Exception("缩略图格式无效")
+            }
+            synchronized(videoShotLock) { videoShotCache[cid] = data }
+            Log.d(
+                BilibiliApp.TAG,
+                "getVideoShot: cid=$cid sheets=${data.resolvedImages.size} " +
+                    "frames=${data.index?.size}",
+            )
+            data
+        }.onFailure { Log.w(BilibiliApp.TAG, "getVideoShot failed cid=$cid: ${it.message}") }
     }
 
     suspend fun getComments(
@@ -2039,6 +2089,21 @@ class BilibiliRepository(
             }
         val playUrlInFlight = mutableMapOf<String, Deferred<Result<PlayUrlInfo>>>()
         val playUrlScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        // Progress thumbnails are metadata only; keep a small process-wide LRU
+        // so split↔fullscreen and re-entering a video do not refetch.
+        const val VIDEO_SHOT_CACHE_SIZE = 8
+        val videoShotLock = Any()
+        val videoShotCache =
+            object : LinkedHashMap<Long, VideoShotData>(
+                VIDEO_SHOT_CACHE_SIZE,
+                0.75f,
+                true,
+            ) {
+                override fun removeEldestEntry(
+                    eldest: MutableMap.MutableEntry<Long, VideoShotData>?,
+                ): Boolean = size > VIDEO_SHOT_CACHE_SIZE
+            }
     }
 }
 

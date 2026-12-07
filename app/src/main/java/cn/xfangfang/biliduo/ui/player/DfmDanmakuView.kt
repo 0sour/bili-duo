@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import cn.xfangfang.biliduo.data.model.DanmakuItem
 import master.flame.danmaku.controller.DrawHandler
@@ -23,6 +24,16 @@ import master.flame.danmaku.danmaku.model.android.DanmakuFactory
 import master.flame.danmaku.danmaku.model.android.Danmakus
 import master.flame.danmaku.danmaku.parser.BaseDanmakuParser
 import master.flame.danmaku.ui.widget.DanmakuView as DfmView
+import kotlin.math.abs
+
+/**
+ * DFM media-clock multiplier. A paused player reports 0 so a queued START or
+ * a stale rendering loop cannot advance danmaku while video is frozen.
+ */
+internal fun danmakuClockSpeed(isPlaying: Boolean, playbackSpeed: Float): Float {
+    if (!isPlaying) return 0f
+    return playbackSpeed.coerceIn(0.1f, 8f)
+}
 
 /**
  * Video danmaku powered by DanmakuFlameMaster.
@@ -68,6 +79,19 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
     private var appliedSource: List<DanmakuItem>? = null
     private var appliedRenderKey: RenderKey? = null
 
+    /** Player position when the DFM clock was paused; -1 when playing. */
+    private var pausedPlayerPositionMs = -1L
+
+    /**
+     * Set when the player timeline jumped while DFM was frozen. ExoPlayer can
+     * report `isPlaying=false` before `onPositionDiscontinuity` during a seek
+     * (the seek itself rebuffers). Recording the pause position at that moment
+     * would capture the *new* position, so the next resume saw a zero delta and
+     * skipped the realign, leaving danmaku on the old timeline. This flag makes
+     * the next start seek unconditionally.
+     */
+    private var timelineDirty = false
+
     init {
         setBackgroundColor(Color.TRANSPARENT)
         isClickable = false
@@ -111,7 +135,8 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
             blockedUidHashes = blockedUidHashes.filter { it.isNotBlank() }.toSet(),
         )
 
-        val needsRebuild = player !== appliedPlayer ||
+        val needsRebuild = !prepared ||
+            player !== appliedPlayer ||
             items !== appliedSource ||
             renderKey != appliedRenderKey
         appliedPlayer = player
@@ -167,10 +192,13 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
         areaDisplayer = null
         prepared = false
         preparing = false
-        pending = null
-        appliedPlayer = null
-        appliedSource = null
-        appliedRenderKey = null
+        pausedPlayerPositionMs = -1L
+        timelineDirty = false
+        // Keep `pending` and the applied identities: a Compose AndroidView can
+        // be detached and re-attached without running update() again (window
+        // visibility changes, host swaps). onAttachedFromWindow must be able to
+        // rebuild DFM from the last binding; clearing it made danmaku disappear
+        // until the user toggled the layer off/on.
         super.onDetachedFromWindow()
     }
 
@@ -182,8 +210,11 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         if (!prepared) return
+        val player = observedPlayer
+        if (player != null) updateSyncSnapshot(player)
         if (visibility == View.VISIBLE) {
-            if (observedPlayer?.isPlaying == true) dfm?.resume()
+            if (player?.isPlaying == true) dfm?.resume()
+            else if (player != null) dfm?.pause()
         } else {
             dfm?.pause()
         }
@@ -284,10 +315,30 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
         applySpeed(binding.speed)
         applyTextStyle(config, binding.textSizeSp, binding.stroke)
         view.show()
+        // The player may have started/seeked while DFM was preparing; publish
+        // its current state before rendering the first frame.
+        updateSyncSnapshot(player)
         val position = player.currentPosition.coerceAtLeast(0L)
+        pausedPlayerPositionMs = -1L
+        timelineDirty = false
         view.start(position)
-        if (!player.isPlaying) view.pause()
+        if (!player.isPlaying) pauseIfPaused(player, view)
         applyLiveSettings(binding)
+    }
+
+    /**
+     * A freshly prepared view is paused again after [DfmView.start]. DFM's
+     * start/seek/resume messages are asynchronous; a pause queued immediately
+     * after can still be preceded by a late START when the view is toggled
+     * while the player is paused, which made danmaku scroll without video.
+     * Repeat the pause shortly after so the last state wins.
+     */
+    private fun pauseIfPaused(player: Player, view: DfmView) {
+        if (player.isPlaying) return
+        view.pause()
+        mainHandler.postDelayed({
+            if (attached && prepared && !player.isPlaying) view.pause()
+        }, 120L)
     }
 
     private fun applyLiveSettings(binding: Binding) {
@@ -349,8 +400,32 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
         detachPlayer()
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                // Publish the new playing state BEFORE telling DFM to resume.
+                // DrawHandler.draw() runs on its own thread; keep the explicit
+                // pause/resume below authoritative.
+                updateSyncSnapshot(player)
                 if (!prepared) return
-                if (isPlaying) dfm?.resume() else dfm?.pause()
+                val view = dfm ?: return
+                if (isPlaying) {
+                    val position = player.currentPosition.coerceAtLeast(0L)
+                    // Only realign when the position changed while DFM's clock
+                    // was frozen (paused progress-bar seek, L2/R2 scrub). An
+                    // ordinary pause/resume or a buffering stall keeps the same
+                    // position, and seeking then would re-lay out the whole
+                    // running window and look like a jump.
+                    val pausedAt = pausedPlayerPositionMs
+                    if (timelineDirty ||
+                        (pausedAt >= 0L && abs(position - pausedAt) > 250L)
+                    ) {
+                        view.seekTo(position)
+                    }
+                    timelineDirty = false
+                    pausedPlayerPositionMs = -1L
+                    view.resume()
+                } else {
+                    pausedPlayerPositionMs = player.currentPosition.coerceAtLeast(0L)
+                    view.pause()
+                }
             }
 
             override fun onPositionDiscontinuity(
@@ -358,15 +433,49 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
                 newPosition: Player.PositionInfo,
                 reason: Int,
             ) {
+                // Same ordering as above: snapshot first, then seek/resume.
+                sync?.update(
+                    newPosition.positionMs.coerceAtLeast(0L),
+                    player.isPlaying,
+                    player.playbackParameters.speed,
+                )
                 if (!prepared) return
                 val view = dfm ?: return
+                if (!player.isPlaying) {
+                    // L2/R2 scrub, a paused progress-bar seek or the buffering
+                    // phase of a single-screen swipe: do not restart DFM for
+                    // every intermediate position, but remember that the
+                    // timeline jumped. The next play MUST realign even when
+                    // isPlaying=false was reported after the seek (which makes
+                    // the paused-position delta look like zero).
+                    timelineDirty = true
+                    view.pause()
+                    return
+                }
                 view.seekTo(newPosition.positionMs)
-                if (player.isPlaying) view.resume() else view.pause()
+                timelineDirty = false
+                pausedPlayerPositionMs = -1L
+                view.resume()
+            }
+
+            override fun onPlaybackParametersChanged(
+                playbackParameters: PlaybackParameters,
+            ) {
+                updateSyncSnapshot(player)
             }
         }
         observedPlayer = player
         playerListener = listener
         player.addListener(listener)
+    }
+
+    /** Publish the player clock immediately; DFM reads it from another thread. */
+    private fun updateSyncSnapshot(player: Player) {
+        sync?.update(
+            player.currentPosition.coerceAtLeast(0L),
+            player.isPlaying,
+            player.playbackParameters.speed,
+        )
     }
 
     private fun detachPlayer() {
@@ -510,10 +619,17 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
             if (playing) SYNC_STATE_PLAYING else SYNC_STATE_HALT
 
         // The video clock advances at the player's speed; DFM's timer scales
-        // its advance by this value so scrolling matches 2x/3x/4x.
-        override fun getPlaybackSpeed(): Float = speed
+        // its advance by this value so scrolling matches 2x/3x/4x. While the
+        // player is paused (or buffering) report 0 so a missed PAUSE message
+        // cannot keep the danmaku clock running on its own.
+        override fun getPlaybackSpeed(): Float = danmakuClockSpeed(playing, speed)
 
-        override fun isSyncPlayingState(): Boolean = true
+        // DFM is paused/resumed explicitly by the player listener and by
+        // onWindowVisibilityChanged. Do NOT let DrawHandler.draw() derive
+        // pause/resume from the sampled snapshot: it runs on DFM's thread and
+        // can observe a one-frame-stale HALT right after resume, pausing the
+        // view again and leaving danmaku frozen until toggled.
+        override fun isSyncPlayingState(): Boolean = false
 
         // Do not let DFM auto-sync against the player position. Each sync
         // calls DrawTask.requestSync(), which adds the offset to every running

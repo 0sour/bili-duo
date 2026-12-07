@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cn.xfangfang.biliduo.BilibiliApp
 import cn.xfangfang.biliduo.data.api.BilibiliApi
+import cn.xfangfang.biliduo.data.local.AppSettings
 import cn.xfangfang.biliduo.data.local.DanmakuPreference
 import cn.xfangfang.biliduo.data.local.DanmakuPreferenceManager
 import cn.xfangfang.biliduo.data.local.PendingReportLogic
@@ -22,6 +23,7 @@ import cn.xfangfang.biliduo.data.repository.PlaybackMeta
 import com.google.gson.Gson
 import java.io.File
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -150,6 +152,14 @@ class PlayerViewModel(
     private var metaJob: Deferred<Result<PlaybackMeta>>? = null
     private val pgcEpisodeByCid = mutableMapOf<Long, PgcEpisode>()
 
+    /** Danmaku XML for the next part, fetched shortly before auto-play. */
+    private val prefetchedDanmaku = mutableMapOf<Long, List<DanmakuItem>>()
+    private var prefetchKey: String? = null
+    private var prefetchJob: Job? = null
+
+    /** At most one automatic network downgrade per part/video. */
+    private var autoDowngradeDone = false
+
     init {
         val saved = danmakuPreferenceManager.load()
         _uiState.value = _uiState.value.copy(
@@ -240,6 +250,11 @@ class PlayerViewModel(
         danmakuJob?.cancel()
         danmakuScheduleJob?.cancel()
         danmakuCid = null
+        prefetchJob?.cancel()
+        prefetchJob = null
+        prefetchKey = null
+        prefetchedDanmaku.clear()
+        autoDowngradeDone = false
         liveJob?.cancel()
         cachedDashData = null
         loadJob = viewModelScope.launch {
@@ -497,6 +512,11 @@ class PlayerViewModel(
         danmakuJob?.cancel()
         danmakuScheduleJob?.cancel()
         danmakuCid = null
+        prefetchJob?.cancel()
+        prefetchJob = null
+        prefetchKey = null
+        prefetchedDanmaku.clear()
+        autoDowngradeDone = false
         liveJob?.cancel()
         cachedDashData = null
         pgcEpisodeByCid.clear()
@@ -623,6 +643,12 @@ class PlayerViewModel(
     }
 
     fun selectPage(page: VideoPage) {
+        // A new part gets its own rebuffer budget; keep prefetched danmaku
+        // because it may belong to a different cid in the same video.
+        autoDowngradeDone = false
+        prefetchJob?.cancel()
+        prefetchJob = null
+        prefetchKey = null
         if (_uiState.value.isPgc) {
             val episode = pgcEpisodeByCid[page.cid] ?: return
             applyVideoDefaults()
@@ -709,6 +735,59 @@ class PlayerViewModel(
         loadPlayUrlDash(bvid, page.cid)
     }
 
+    /**
+     * Warm the next part shortly before it auto-plays. The play URL call is
+     * shared with the repository's short-lived cache; the danmaku XML is kept
+     * here so the new part shows its opening danmaku without waiting for the
+     * usual deferred fetch.
+     */
+    fun maybePrefetchNext(positionMs: Long, durationMs: Long) {
+        val state = _uiState.value
+        if (state.isLive || state.isPreview || state.isLoading) return
+        // Local downloads already have every part on disk.
+        if (state.localFiles.isNotEmpty() || state.videoInfo == null) return
+        if (!AppSettings.autoPlayNext) return
+        if (!shouldPrefetchNext(positionMs, durationMs)) return
+        val pages = state.pages
+        val index = pages.indexOfFirst { it.cid == state.currentPage?.cid }
+        if (index < 0 || index >= pages.lastIndex) return
+        val next = pages[index + 1]
+        val key = "${state.isPgc}:${state.currentPage?.cid}->${next.cid}"
+        if (prefetchKey == key) return
+        prefetchKey = key
+        prefetchJob?.cancel()
+        prefetchJob = viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    if (state.isPgc) {
+                        val episode = pgcEpisodeByCid[next.cid] ?: return@withContext
+                        repository.getPgcPlayUrl(episode.epId, next.cid)
+                    } else {
+                        val bvid = state.videoInfo?.bvid ?: return@withContext
+                        repository.getPlayUrlDash(bvid, next.cid)
+                    }
+                    val items = repository.getDanmaku(next.cid).getOrNull()
+                    // Only cache a non-empty list. A transient empty body
+                    // would otherwise suppress the normal retry path when the
+                    // next part starts.
+                    if (!items.isNullOrEmpty()) {
+                        synchronized(prefetchedDanmaku) {
+                            prefetchedDanmaku[next.cid] = items
+                        }
+                        Log.d(
+                            BilibiliApp.TAG,
+                            "PlayerVM: prefetched next cid=${next.cid} danmaku=${items.size}",
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(BilibiliApp.TAG, "PlayerVM: prefetch next failed cid=${next.cid}", e)
+            }
+        }
+    }
+
     /** Clear the current session when leaving the player. */
     fun reset() {
         loadJob?.cancel()
@@ -718,6 +797,11 @@ class PlayerViewModel(
         danmakuJob?.cancel()
         danmakuScheduleJob?.cancel()
         danmakuCid = null
+        prefetchJob?.cancel()
+        prefetchJob = null
+        prefetchKey = null
+        prefetchedDanmaku.clear()
+        autoDowngradeDone = false
         liveJob?.cancel()
         cachedDashData = null
         pgcEpisodeByCid.clear()
@@ -960,6 +1044,19 @@ class PlayerViewModel(
 
     private fun loadDanmaku(cid: Long, clearFirst: Boolean = true) {
         danmakuJob?.cancel()
+        // Prefetched XML is already parsed and must win over the normal fetch.
+        // Consume it only when this cid is still the current page; a stale
+        // call must not clear the page the user has already moved to.
+        val prefetched = synchronized(prefetchedDanmaku) { prefetchedDanmaku[cid] }
+        if (prefetched != null) {
+            if (_uiState.value.currentPage?.cid == cid) {
+                synchronized(prefetchedDanmaku) { prefetchedDanmaku.remove(cid) }
+                danmakuCid = cid
+                Log.i(BilibiliApp.TAG, "danmaku from prefetch cid=$cid size=${prefetched.size}")
+                _uiState.value = _uiState.value.copy(danmaku = prefetched)
+            }
+            return
+        }
         // A quality switch reloads the same cid. Keep the current list on
         // screen until the new one arrives; clearing it tore down the DFM view
         // and made all running danmaku disappear for a moment after start.
@@ -1066,12 +1163,18 @@ class PlayerViewModel(
     }
 
     fun selectQuality(quality: QualityOption) {
-        if (quality.quality == _uiState.value.currentQuality?.quality) return
-        if (quality.vipOnly && _uiState.value.isVip == false) return
+        // A deliberate pick resets the one-shot automatic network downgrade,
+        // so a later sustained stall may step down again.
+        if (applyQuality(quality)) autoDowngradeDone = false
+    }
+
+    private fun applyQuality(quality: QualityOption): Boolean {
+        if (quality.quality == _uiState.value.currentQuality?.quality) return false
+        if (quality.vipOnly && _uiState.value.isVip == false) return false
         Log.d(BilibiliApp.TAG, "PlayerVM: selectQuality qn=${quality.quality} desc=${quality.description}")
 
-        val dash = cachedDashData ?: return
-        val videoStream = pickVideoStream(dash.video, quality.quality) ?: return
+        val dash = cachedDashData ?: return false
+        val videoStream = pickVideoStream(dash.video, quality.quality) ?: return false
         val audio = _uiState.value.currentAudio
             ?: _uiState.value.availableAudioTracks.firstOrNull()
 
@@ -1084,6 +1187,30 @@ class PlayerViewModel(
             currentAudio = audio,
             isDash = true
         )
+        return true
+    }
+
+    /**
+     * Sustained rebuffering: step down one ordinary network tier and tell the
+     * user. Runs at most once per part; choosing a quality manually re-arms it.
+     */
+    fun autoDowngradeQuality(): Boolean {
+        if (!AppSettings.autoDowngradeQuality) return false
+        if (autoDowngradeDone) return false
+        val state = _uiState.value
+        if (state.isLive || state.isPreview) return false
+        val current = state.currentQuality ?: return false
+        val next = nextNetworkQuality(
+            qualities = state.availableQualities,
+            currentQn = current.quality,
+            isVip = state.isVip,
+        ) ?: return false
+        autoDowngradeDone = true
+        if (!applyQuality(next)) return false
+        _uiState.value = _uiState.value.copy(
+            qualityFallbackNotice = "网络不稳定，已自动降到 ${next.description}",
+        )
+        return true
     }
 
     fun selectAudio(track: AudioTrackOption) {
@@ -1112,7 +1239,7 @@ class PlayerViewModel(
             .filter { it.quality <= 116 && it.quality < current.quality }
             .filter { !it.vipOnly || state.isVip != false }
             .maxByOrNull { it.quality } ?: return false
-        selectQuality(next)
+        applyQuality(next)
         val changed = _uiState.value.currentQuality?.quality != current.quality
         if (changed) {
             _uiState.value = _uiState.value.copy(
@@ -1121,7 +1248,6 @@ class PlayerViewModel(
         }
         return changed
     }
-
     fun clearQualityFallbackNotice() {
         if (_uiState.value.qualityFallbackNotice != null) {
             _uiState.value = _uiState.value.copy(qualityFallbackNotice = null)
@@ -1253,7 +1379,11 @@ class PlayerViewModel(
         if (danmakuCid == cid && _uiState.value.danmaku.isNotEmpty()) return
         danmakuScheduleJob?.cancel()
         danmakuScheduleJob = viewModelScope.launch {
-            delay(DANMAKU_DEFER_MS)
+            // A prefetched list is already in memory; show it immediately.
+            val cached = synchronized(prefetchedDanmaku) {
+                prefetchedDanmaku.containsKey(cid)
+            }
+            if (!cached) delay(DANMAKU_DEFER_MS)
             if (_uiState.value.currentPage?.cid == cid) loadDanmaku(cid)
         }
     }

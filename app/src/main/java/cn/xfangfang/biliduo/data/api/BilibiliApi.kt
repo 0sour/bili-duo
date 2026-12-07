@@ -569,6 +569,17 @@ interface BilibiliApi {
         @Query("platform") platform: String = "android"
     ): ApiResponse<PlayUrlInfo>
 
+    /**
+     * Progress-bar thumbnails. `index=1` returns the complete set for UGC and
+     * PGC when bvid/cid are known; the endpoint rejects `avid` without bvid.
+     */
+    @GET("x/player/videoshot")
+    suspend fun getVideoShot(
+        @Query("bvid") bvid: String,
+        @Query("cid") cid: Long,
+        @Query("index") index: Int = 1,
+    ): ApiResponse<VideoShotData>
+
     @GET("x/v3/fav/folder/created/list")
     suspend fun getFavFolders(
         @Query("up_mid") upMid: Long,

@@ -1,5 +1,13 @@
 [
   {
+    "versionName": "0.2.0-rc70",
+    "tag": "v0.2.0-rc70",
+    "publishedAt": "2026-12-07T12:50:11Z",
+    "channel": "beta",
+    "githubUrl": "https://github.com/0sour/bili-duo/releases/tag/v0.2.0-rc70",
+    "notes": "· 合并 rc68/rc69/rc70：弹幕按视频时间轴显示，打开/刷新/seek/快进快退后不再从右侧重新入场；暂停、开关弹幕、卡顿、续播、进 UP 主页返回后继续滚动；暂停时开关弹幕保持冻结\n· 按住 L2/R2 快退/快进：45s 回退缓冲、扫描期间不闪 loading、步长 4s→8s→15s 加速，上屏显示当前/总时长\n· 自动连播结束前 12s 预取下一分P/剧集 playurl + 弹幕，切页弹幕立即显示\n· 设置→网络新增「弱网自动降清晰度」（默认关）：30s 内两次重缓冲降一档并提示，跳过 4K/HDR/1080P+，手动换清晰度后重新计\n· 单屏全屏进度条拖动显示 160×90 目标帧 + 时间；分栏和双屏不显示\n· 播放健壮性：音频焦点、DASH 备份 CDN 轮换、下载 Range/最终大小校验与多段 durl 明确失败、直播重连指数退避 + host 轮换\n· 356 单测通过；rc70 release 可覆盖安装 rc67（同 release key）"
+  },
+  {
     "versionName": "0.2.0-rc67",
     "tag": "v0.2.0-rc67",
     "publishedAt": "2026-12-03T06:50:00Z",

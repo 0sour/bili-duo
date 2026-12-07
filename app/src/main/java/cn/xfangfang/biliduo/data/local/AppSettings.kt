@@ -14,6 +14,7 @@ object AppSettings {
     private const val PREFS_NAME = "bili_settings"
     private const val KEY_WIFI_ONLY_PLAYBACK = "wifi_only_playback"
     private const val KEY_WIFI_ONLY_DOWNLOAD = "wifi_only_download"
+    private const val KEY_AUTO_DOWNGRADE_QUALITY = "auto_downgrade_quality"
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_MANUAL_DARK = "manual_dark"
     private const val KEY_DISPLAY_SWAPPED = "display_swapped"
@@ -130,6 +131,14 @@ object AppSettings {
     var wifiOnlyDownload: Boolean
         get() = prefs.getBoolean(KEY_WIFI_ONLY_DOWNLOAD, true)
         set(value) = prefs.edit().putBoolean(KEY_WIFI_ONLY_DOWNLOAD, value).apply()
+
+    /**
+     * Drop one network quality tier after repeated rebuffering, with a notice.
+     * Off by default; picking a quality manually re-enables it for the session.
+     */
+    var autoDowngradeQuality: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_DOWNGRADE_QUALITY, false)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_DOWNGRADE_QUALITY, value).apply()
 
     /** Whether to check for a new Bili-Duo release after each app launch. */
     var autoCheckUpdate: Boolean

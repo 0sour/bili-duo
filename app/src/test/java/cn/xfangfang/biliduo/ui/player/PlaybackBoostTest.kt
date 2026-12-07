@@ -41,4 +41,34 @@ class PlaybackBoostTest {
         assertTrue(PLAYER_SEEK_STEP_MS > 0L)
         assertTrue(PLAYER_SEEK_INTERVAL_MS > 0L)
     }
+
+    @Test
+    fun scrubStepStartsSmallAndAccelerates() {
+        assertEquals(PLAYER_SEEK_STEP_MS, scrubStepMs(0L))
+        assertEquals(
+            PLAYER_SEEK_STEP_MS,
+            scrubStepMs(PLAYER_SEEK_ACCEL_AFTER_MS - 1L),
+        )
+        assertEquals(
+            PLAYER_SEEK_FAST_STEP_MS,
+            scrubStepMs(PLAYER_SEEK_ACCEL_AFTER_MS),
+        )
+        assertEquals(
+            PLAYER_SEEK_FASTEST_STEP_MS,
+            scrubStepMs(PLAYER_SEEK_ACCEL2_AFTER_MS),
+        )
+    }
+
+    @Test
+    fun scrubStepNeverShrinksWhileHeld() {
+        var previous = 0L
+        var held = 0L
+        while (held <= 10_000L) {
+            val step = scrubStepMs(held)
+            assertTrue(step >= previous)
+            assertTrue(step > 0L)
+            previous = step
+            held += 250L
+        }
+    }
 }

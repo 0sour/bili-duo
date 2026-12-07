@@ -189,6 +189,7 @@ fun SettingsScreen(
     var danmakuTabFocused by remember { mutableStateOf(false) }
     var wifiOnlyPlayback by remember { mutableStateOf(AppSettings.wifiOnlyPlayback) }
     var wifiOnlyDownload by remember { mutableStateOf(AppSettings.wifiOnlyDownload) }
+    var autoDowngradeQuality by remember { mutableStateOf(AppSettings.autoDowngradeQuality) }
     var confirmClearDownloads by remember { mutableStateOf(false) }
     var confirmClearAllDownloads by remember { mutableStateOf(false) }
     var confirmClearSearchHistory by remember { mutableStateOf(false) }
@@ -231,6 +232,7 @@ fun SettingsScreen(
         category,
         wifiOnlyPlayback,
         wifiOnlyDownload,
+        autoDowngradeQuality,
         videoPreference,
         gamepadStyle,
         playerUi?.danmakuEnabled,
@@ -258,7 +260,9 @@ fun SettingsScreen(
                 "字幕${if (videoPreference.subtitleEnabled) "开" else "关"}"
             1 -> "${gamepadStyle.label} · ${gamepadStyle.confirmLabel} 确认 / " +
                 "${gamepadStyle.backLabel} 返回 / ${gamepadStyle.actionLabel} 刷新"
-            2 -> "仅 WiFi 下载：${if (wifiOnlyDownload) "开" else "关"} · 当前 ${if (wifi) "WiFi" else "移动网络"}"
+            2 -> "仅 WiFi 下载：${if (wifiOnlyDownload) "开" else "关"} · " +
+                "自动降清晰度：${if (autoDowngradeQuality) "开" else "关"} · " +
+                "当前 ${if (wifi) "WiFi" else "移动网络"}"
             3 -> "${themeModeLabels[AppSettings.themeMode] ?: "不自动切换"} · ${if (AppSettings.manualDark) "深色" else "浅色"}"
             4 -> if (playerUi == null) {
                 "跟随播放控制台"
@@ -510,6 +514,11 @@ fun SettingsScreen(
                         bottomModifier = bottomEdgeModifier,
                     )
                     2 -> NetworkSettings(
+                        autoDowngradeQuality = autoDowngradeQuality,
+                        onAutoDowngradeQuality = {
+                            autoDowngradeQuality = it
+                            AppSettings.autoDowngradeQuality = it
+                        },
                         wifiOnlyDownload = wifiOnlyDownload,
                         onWifiOnlyDownload = {
                             wifiOnlyDownload = it
@@ -1009,6 +1018,8 @@ private fun GamepadSettings(
 
 @Composable
 private fun NetworkSettings(
+    autoDowngradeQuality: Boolean,
+    onAutoDowngradeQuality: (Boolean) -> Unit,
     wifiOnlyDownload: Boolean,
     onWifiOnlyDownload: (Boolean) -> Unit,
     firstFocus: FocusRequester,
@@ -1019,11 +1030,17 @@ private fun NetworkSettings(
     val onWifi = remember { AppSettings.isWifiConnected(context) }
     SettingsSection("网络")
     SettingsSwitchRow(
+        title = "弱网自动降清晰度",
+        subtitle = "30 秒内连续卡顿两次后降一档并提示；手动切换清晰度后恢复",
+        checked = autoDowngradeQuality,
+        focusRequester = firstFocus,
+        modifier = settingsTopEdge(backFocus),
+        onToggle = { onAutoDowngradeQuality(!autoDowngradeQuality) },
+    )
+    SettingsSwitchRow(
         title = "仅 WiFi 下载视频",
         subtitle = "移动网络下暂停下载任务",
         checked = wifiOnlyDownload,
-        focusRequester = firstFocus,
-        modifier = settingsTopEdge(backFocus),
         onToggle = { onWifiOnlyDownload(!wifiOnlyDownload) },
     )
     Spacer(Modifier.height(10.dp))

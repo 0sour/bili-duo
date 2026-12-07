@@ -289,7 +289,7 @@ class DownloadManager(private val context: Context) {
     }
 
     private suspend fun downloadFile(info: DownloadInfo, url: String) {
-        val startBytes = pausedBytes.remove(info.id) ?: DownloadSaf.length(info.filePath)
+        val requestedStart = pausedBytes.remove(info.id) ?: DownloadSaf.length(info.filePath)
 
         updateDownload(info.id) { it.copy(status = DownloadInfo.STATUS_DOWNLOADING) }
 
@@ -305,28 +305,35 @@ class DownloadManager(private val context: Context) {
                     }
                 })
 
-            if (startBytes > 0) {
-                requestBuilder.header("Range", "bytes=$startBytes-")
+            if (requestedStart > 0) {
+                requestBuilder.header("Range", "bytes=$requestedStart-")
             }
 
             val request = requestBuilder.build()
             val client = BilibiliApi.httpClient
+            var expectedTotal = -1L
+            var writtenBytes = 0L
 
             withContext(Dispatchers.IO) {
                 client.newCall(request).execute().use { response ->
+                    // Some CDNs answer a Range request with 200 + the whole
+                    // file. Appending that to the existing prefix duplicated
+                    // bytes, so restart the file instead.
+                    val effectiveStart = DownloadTransfer.effectiveStart(
+                        requestedStart = requestedStart,
+                        statusCode = response.code,
+                    )
+                    if (requestedStart > 0 && effectiveStart == 0L) {
+                        Log.w(TAG, "Server ignored Range (${response.code}); restarting download")
+                    }
                     if (!response.isSuccessful) {
                         throw Exception("HTTP ${response.code}")
                     }
 
                     val body = response.body ?: throw Exception("Empty response body")
                     val contentLength = body.contentLength()
-                    val totalSize = if (startBytes > 0 && contentLength > 0) {
-                        startBytes + contentLength
-                    } else if (contentLength > 0) {
-                        contentLength.toLong()
-                    } else {
-                        -1L
-                    }
+                    val totalSize = DownloadTransfer.expectedTotal(effectiveStart, contentLength)
+                    expectedTotal = totalSize
 
                     if (totalSize > 0) {
                         updateDownload(info.id) { it.copy(totalSize = totalSize) }
@@ -335,15 +342,15 @@ class DownloadManager(private val context: Context) {
                     body.byteStream().use { input ->
                         val outputStream = DownloadSaf.openOutput(
                             info.filePath,
-                            append = startBytes > 0,
+                            append = effectiveStart > 0,
                         ) ?: throw Exception("无法打开下载文件")
 
                         outputStream.use { output ->
                             val buffer = ByteArray(8192)
                             var bytesRead: Int
-                            var totalRead = startBytes
+                            var totalRead = effectiveStart
                             var lastSpeedTime = System.currentTimeMillis()
-                            var lastSpeedBytes = startBytes
+                            var lastSpeedBytes = effectiveStart
 
                             while (input.read(buffer).also { bytesRead = it } != -1) {
                                 ensureActive()
@@ -362,16 +369,26 @@ class DownloadManager(private val context: Context) {
                                 }
                             }
 
+                            writtenBytes = totalRead
                             updateDownload(info.id) { it.copy(fileSize = DownloadSaf.length(info.filePath), speed = 0) }
                         }
                     }
                 }
             }
 
+            // Some SAF providers report 0/null for COLUMN_SIZE; fall back to
+            // the number of bytes actually written so completion is not
+            // rejected on a provider quirk.
+            val reportedSize = DownloadSaf.length(info.filePath)
+            val finalSize = reportedSize.takeIf { it > 0L } ?: writtenBytes
+            if (!DownloadTransfer.isComplete(finalSize, expectedTotal)) {
+                throw Exception("下载不完整：$finalSize/$expectedTotal 字节")
+            }
+
             updateDownload(info.id) {
                 it.copy(
                     status = DownloadInfo.STATUS_COMPLETED,
-                    fileSize = DownloadSaf.length(info.filePath)
+                    fileSize = finalSize
                 )
             }
             Log.d(TAG, "Download completed: ${info.id} size=${DownloadSaf.length(info.filePath)}")

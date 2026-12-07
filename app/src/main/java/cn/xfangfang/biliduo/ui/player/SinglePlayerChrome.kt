@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -67,11 +68,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import cn.xfangfang.biliduo.data.model.VideoShotData
 import cn.xfangfang.biliduo.ui.common.DuoChoiceOption
 import cn.xfangfang.biliduo.ui.common.DuoChoiceRequest
 import cn.xfangfang.biliduo.ui.common.LocalDuoChoiceController
@@ -79,6 +84,7 @@ import cn.xfangfang.biliduo.ui.theme.DuoTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** 42dp menu affordance at the far right of the right-pane tab strip. */
 @Composable
@@ -151,6 +157,7 @@ fun SinglePlayerChrome(
     fullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
     actions: SinglePlayerChromeActions,
+    videoShot: VideoShotData? = null,
     modifier: Modifier = Modifier,
 ) {
     // Keep this state across split/fullscreen. Keying it on `fullscreen`
@@ -188,6 +195,7 @@ fun SinglePlayerChrome(
             hint = null
         }
     }
+    VideoShotSheetPreloader(if (fullscreen) videoShot else null)
 
     Box(
         modifier = modifier
@@ -230,7 +238,10 @@ fun SinglePlayerChrome(
                             val target = if (slow) 0.5f else 2f
                             longPressSpeed = target
                             latestActions.onSpeedBoost(target)
-                            hint = if (slow) "0.5x 慢放" else "2x 倍速"
+                            // Do not set a local hint here: the shared video
+                            // layer already renders the "慢放 0.5x / 快进 2x"
+                            // badge from controller.boostSpeed. Two hints
+                            // looked like a duplicated toast.
                         }
                     },
                     onPress = {
@@ -330,6 +341,7 @@ fun SinglePlayerChrome(
                     onToggleFullscreen = onToggleFullscreen,
                     onInteraction = ::markControl,
                     actions = actions,
+                    videoShot = videoShot,
                 )
             } else {
                 SplitChrome(
@@ -342,6 +354,9 @@ fun SinglePlayerChrome(
                     onToggleFullscreen = onToggleFullscreen,
                     onInteraction = ::markControl,
                     actions = actions,
+                    // Thumbnails are a fullscreen-only affordance; the split
+                    // layout already keeps the video visible above the bar.
+                    videoShot = null,
                 )
             }
         }
@@ -372,6 +387,7 @@ private fun SplitChrome(
     onToggleFullscreen: () -> Unit,
     onInteraction: () -> Unit,
     actions: SinglePlayerChromeActions,
+    videoShot: VideoShotData?,
 ) {
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -410,6 +426,7 @@ private fun SplitChrome(
                     durationMs = playback.durationMs,
                     onSeek = actions.onSeek,
                     onInteraction = onInteraction,
+                    videoShot = videoShot,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -459,6 +476,19 @@ private fun SplitChrome(
                 )
                 if (!isLive) {
                     LongPressHudButton(
+                        icon = Icons.Default.Chat,
+                        description = if (danmakuEnabled) "关闭弹幕" else "打开弹幕",
+                        active = danmakuEnabled,
+                        onTap = {
+                            onInteraction()
+                            actions.onToggleDanmaku()
+                        },
+                        onLongPress = {
+                            onInteraction()
+                            actions.onOpenDanmakuMenu()
+                        },
+                    )
+                    LongPressHudButton(
                         icon = Icons.Default.Subtitles,
                         description = if (subtitleEnabled) "关闭字幕" else "打开字幕",
                         active = subtitleEnabled,
@@ -472,20 +502,21 @@ private fun SplitChrome(
                             actions.onOpenSubtitleMenu()
                         },
                     )
+                } else {
+                    LongPressHudButton(
+                        icon = Icons.Default.Chat,
+                        description = if (danmakuEnabled) "关闭弹幕" else "打开弹幕",
+                        active = danmakuEnabled,
+                        onTap = {
+                            onInteraction()
+                            actions.onToggleDanmaku()
+                        },
+                        onLongPress = {
+                            onInteraction()
+                            actions.onOpenDanmakuMenu()
+                        },
+                    )
                 }
-                LongPressHudButton(
-                    icon = Icons.Default.Chat,
-                    description = if (danmakuEnabled) "关闭弹幕" else "打开弹幕",
-                    active = danmakuEnabled,
-                    onTap = {
-                        onInteraction()
-                        actions.onToggleDanmaku()
-                    },
-                    onLongPress = {
-                        onInteraction()
-                        actions.onOpenDanmakuMenu()
-                    },
-                )
                 RoundIconButton(
                     icon = Icons.Default.Fullscreen,
                     description = "全屏",
@@ -513,6 +544,7 @@ private fun FullscreenChrome(
     onToggleFullscreen: () -> Unit,
     onInteraction: () -> Unit,
     actions: SinglePlayerChromeActions,
+    videoShot: VideoShotData?,
 ) {
     Box(Modifier.fillMaxSize()) {
         Row(
@@ -603,6 +635,8 @@ private fun FullscreenChrome(
                     durationMs = playback.durationMs,
                     onSeek = actions.onSeek,
                     onInteraction = onInteraction,
+                    videoShot = videoShot,
+                    showPreview = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(6.dp))
@@ -693,6 +727,21 @@ private fun FullscreenChrome(
                             actions.onSpeed()
                         },
                     )
+                }
+                LongPressHudButton(
+                    icon = Icons.Default.Chat,
+                    description = if (danmakuEnabled) "关闭弹幕" else "打开弹幕",
+                    active = danmakuEnabled,
+                    onTap = {
+                        onInteraction()
+                        actions.onToggleDanmaku()
+                    },
+                    onLongPress = {
+                        onInteraction()
+                        actions.onOpenDanmakuMenu()
+                    },
+                )
+                if (!isLive) {
                     LongPressHudButton(
                         icon = Icons.Default.Subtitles,
                         description = if (subtitleEnabled) "关闭字幕" else "打开字幕",
@@ -708,19 +757,6 @@ private fun FullscreenChrome(
                         },
                     )
                 }
-                LongPressHudButton(
-                    icon = Icons.Default.Chat,
-                    description = if (danmakuEnabled) "关闭弹幕" else "打开弹幕",
-                    active = danmakuEnabled,
-                    onTap = {
-                        onInteraction()
-                        actions.onToggleDanmaku()
-                    },
-                    onLongPress = {
-                        onInteraction()
-                        actions.onOpenDanmakuMenu()
-                    },
-                )
                 RoundIconButton(
                     icon = Icons.Default.FullscreenExit,
                     description = "退出全屏",
@@ -854,73 +890,127 @@ fun TouchSeekBar(
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
     onInteraction: () -> Unit = {},
+    videoShot: VideoShotData? = null,
+    /** Fullscreen only: show the thumbnail/time card while dragging. */
+    showPreview: Boolean = false,
 ) {
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     var widthPx by remember { mutableIntStateOf(1) }
     val fraction = dragFraction
         ?: if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val pink = DuoTheme.colors.pink
+    val density = LocalDensity.current
+    val previewWidth = 160.dp
+    val previewHeight = 90.dp
+    val barHeight = 22.dp
+    val previewWidthPx = with(density) { previewWidth.toPx() }
+    val previewHeightPx = with(density) { previewHeight.toPx() }
+    // Anchor the card just above the thumb, not above the 22dp touch box.
+    // Measuring from the box top left an extra 11dp of empty bar between the
+    // card and the visible 3dp track.
+    val thumbTopPx = with(density) { (barHeight / 2 - 5.dp).toPx() }
+    val previewGapPx = with(density) { 3.dp.toPx() }
 
-    Canvas(
-        modifier = modifier
-            .height(22.dp)
-            .pointerInput(durationMs) {
-                detectTapGestures { offset ->
-                    if (durationMs <= 0L) return@detectTapGestures
-                    widthPx = size.width.coerceAtLeast(1)
-                    val f = (offset.x / widthPx).coerceIn(0f, 1f)
-                    onInteraction()
-                    onSeek((durationMs * f).toLong())
-                }
-            }
-            .pointerInput(durationMs) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        if (durationMs <= 0L) return@detectHorizontalDragGestures
+    Box(modifier = modifier.height(barHeight)) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+                .pointerInput(durationMs) {
+                    detectTapGestures { offset ->
+                        if (durationMs <= 0L) return@detectTapGestures
                         widthPx = size.width.coerceAtLeast(1)
-                        dragFraction = (offset.x / widthPx).coerceIn(0f, 1f)
+                        val f = (offset.x / widthPx).coerceIn(0f, 1f)
                         onInteraction()
-                    },
-                    onDragEnd = {
-                        val f = dragFraction
-                        if (f != null && durationMs > 0L) {
-                            onSeek((durationMs * f).toLong())
+                        onSeek((durationMs * f).toLong())
+                    }
+                }
+                .pointerInput(durationMs) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            if (durationMs <= 0L) return@detectHorizontalDragGestures
+                            widthPx = size.width.coerceAtLeast(1)
+                            dragFraction = (offset.x / widthPx).coerceIn(0f, 1f)
+                            onInteraction()
+                        },
+                        onDragEnd = {
+                            val f = dragFraction
+                            if (f != null && durationMs > 0L) {
+                                onSeek((durationMs * f).toLong())
+                            }
+                            dragFraction = null
+                        },
+                        onDragCancel = { dragFraction = null },
+                        onHorizontalDrag = { change, _ ->
+                            if (durationMs <= 0L) return@detectHorizontalDragGestures
+                            change.consume()
+                            widthPx = size.width.coerceAtLeast(1)
+                            dragFraction = (change.position.x / widthPx).coerceIn(0f, 1f)
+                        },
+                    )
+                },
+        ) {
+            val trackY = size.height / 2f
+            val trackH = 3.dp.toPx()
+            val r = trackH / 2f
+            drawLine(
+                color = Color.White.copy(alpha = 0.28f),
+                start = Offset(r, trackY),
+                end = Offset(size.width - r, trackY),
+                strokeWidth = trackH,
+                cap = StrokeCap.Round,
+            )
+            val x = (size.width * fraction).coerceIn(r, size.width - r)
+            drawLine(
+                color = pink,
+                start = Offset(r, trackY),
+                end = Offset(x, trackY),
+                strokeWidth = trackH,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(
+                color = Color.White,
+                radius = 5.dp.toPx(),
+                center = Offset(x, trackY),
+            )
+        }
+
+        val drag = dragFraction
+        if (showPreview && drag != null && durationMs > 0L) {
+            val target = (durationMs * drag).toLong()
+            if (videoShot != null) {
+                // Keep the card on-screen at the two ends of the bar.
+                val previewX = (widthPx * drag - previewWidthPx / 2f)
+                    .coerceIn(0f, (widthPx - previewWidthPx).coerceAtLeast(0f))
+                SeekThumbnailPreview(
+                    data = videoShot,
+                    positionMs = target,
+                    width = previewWidth,
+                    height = previewHeight,
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                previewX.roundToInt(),
+                                (-(previewHeightPx - thumbTopPx + previewGapPx))
+                                    .roundToInt(),
+                            )
                         }
-                        dragFraction = null
-                    },
-                    onDragCancel = { dragFraction = null },
-                    onHorizontalDrag = { change, _ ->
-                        if (durationMs <= 0L) return@detectHorizontalDragGestures
-                        change.consume()
-                        widthPx = size.width.coerceAtLeast(1)
-                        dragFraction = (change.position.x / widthPx).coerceIn(0f, 1f)
-                    },
+                        .zIndex(3f),
                 )
-            },
-    ) {
-        val trackY = size.height / 2f
-        val trackH = 3.dp.toPx()
-        val r = trackH / 2f
-        drawLine(
-            color = Color.White.copy(alpha = 0.28f),
-            start = Offset(r, trackY),
-            end = Offset(size.width - r, trackY),
-            strokeWidth = trackH,
-            cap = StrokeCap.Round,
-        )
-        val x = (size.width * fraction).coerceIn(r, size.width - r)
-        drawLine(
-            color = pink,
-            start = Offset(r, trackY),
-            end = Offset(x, trackY),
-            strokeWidth = trackH,
-            cap = StrokeCap.Round,
-        )
-        drawCircle(
-            color = Color.White,
-            radius = 5.dp.toPx(),
-            center = Offset(x, trackY),
-        )
+            } else {
+                Text(
+                    text = singleClock(target),
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .offset(y = (-26).dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
     }
 }
 
@@ -1191,7 +1281,7 @@ fun SinglePlayerLoadingOverlay(
     }
 }
 
-private fun singleClock(ms: Long): String {
+internal fun singleClock(ms: Long): String {
     val total = (ms.coerceAtLeast(0L) / 1000L)
     val h = total / 3600L
     val m = (total % 3600L) / 60L

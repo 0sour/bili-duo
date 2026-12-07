@@ -50,6 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import cn.xfangfang.biliduo.util.formatDuration
 import cn.xfangfang.biliduo.util.galleryImageUrl
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
@@ -274,8 +275,16 @@ fun PlayerVideoLayer(
         if (playback.hasRenderedFrame && (seekDir != 0 || boostSpeed != null)) {
             PlaybackHintBadge(
                 text = when {
-                    seekDir < 0 -> "快退中"
-                    seekDir > 0 -> "快进中"
+                    seekDir != 0 -> {
+                        val target = formatDuration(playback.positionMs / 1000L)
+                        val total = playback.durationMs
+                        if (total > 0L) {
+                            "${if (seekDir < 0) "快退中" else "快进中"} · $target / " +
+                                formatDuration(total / 1000L)
+                        } else {
+                            "${if (seekDir < 0) "快退中" else "快进中"} · $target"
+                        }
+                    }
                     boostSpeed != null && boostSpeed < 1f ->
                         "慢放 ${videoSpeedLabel(boostSpeed)}"
                     boostSpeed != null -> "快进 ${videoSpeedLabel(boostSpeed)}"

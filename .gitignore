@@ -16,7 +16,9 @@ danmaku/build/
 /keystore.properties
 AGENTS.md
 5.26prompt.md
-.github/
+.github/*
+!.github/workflows/
+!.github/workflows/android.yml
 PLAN.md
 setup.ps1
 .opencode/

@@ -4,6 +4,61 @@
 `*.apk`），需要时本地 `./gradlew assembleDebug` / `assembleRelease` 生成，或从
 GitHub Releases 下载。
 
+## 0.2.0-rc70（2026-12-07，本地候选，未发布）
+
+- `bili-duo-0.2.0-rc70-release.apk`
+  - R8 minify，正式 release keystore 签名；可覆盖安装 rc69。
+  - 大小：4,668,412 字节
+  - APK SHA-256：`91839f889608469f9e18d5c8a08ec4639865f1abf854a74f7cc8c9c3ec895e2a`
+- 新增**单屏进度条缩略图**：单屏全屏拖动进度条时显示 160×90 目标帧 +
+  时间；分栏不显示。`x/player/videoshot` 雪碧图，首张预加载，第二张按需
+  加载；双屏不请求、不显示。
+- 包含 rc69 的下一集预取/弱网自动降清晰度，以及 rc68 的弹幕/HUD/seek 修复
+  与播放健壮性批次。
+- 第二版修复：视频暂停后开关弹幕，弹幕会自己滚动；暂停时 DFM 媒体时钟速度
+  归零，`onPrepared` 后补一次 `pause()`。
+- 第三版修复：缩略图仅全屏显示；卡片改用 `requiredSize`，不再被 22dp 进度条
+  父约束压成细条。
+- 第四版调整：缩略图底边贴近进度条拇指，只留 3dp 间距。
+- 356 单测通过；已装 Duo 待用户复测。未 commit/tag/push/上传。
+
+## 0.2.0-rc69（2026-12-07，本地候选，未发布）
+
+- `bili-duo-0.2.0-rc69-release.apk`
+  - R8 minify，正式 release keystore 签名；可覆盖安装 rc68。
+  - 大小：4,662,512 字节
+  - APK SHA-256：`ca47da9560349ea403f0c751d5c3531d5752042d2fd11b3b388cf6d18117b193`
+- 新增 roadmap rc69 两项：
+  - **下一分P/剧集预取**：自动连播结束前 12s 预取下一 cid 的 playurl 和
+    弹幕 XML；切页后弹幕跳过 900ms 延迟立即显示，playurl 命中 20s 缓存。
+  - **弱网自动降清晰度**（设置 → 网络，默认关）：30s 内连续两次重缓冲降一档
+    并提示；只走 1080P60→1080P→720P60→720P→480P→360P，跳过 4K/HDR/
+    1080P+；手动换清晰度后重新计。
+- 包含 rc68 的全部弹幕/HUD/seek 修复与播放健壮性批次（音频焦点、备份 CDN、
+  下载完整性、直播重连、CI）。
+- 346 单测通过；已装 Duo 待用户复测。未 commit/tag/push/上传。
+
+## 0.2.0-rc68（2026-12-06，本地候选，未发布）
+
+- `bili-duo-0.2.0-rc68-release.apk`
+  - R8 minify，正式 release keystore 签名；可覆盖安装 rc67。
+  - 大小：4,660,588 字节
+  - APK SHA-256：`a56d38ab0a47d75d08fc8604ab4d276f0e95a0976e19f1f19249cd23c7bc5dd8`
+- 修复 rc67 反馈的六项弹幕/HUD 问题：seek（含 L2/R2 扫描）、暂停后开关弹幕、
+  缓冲卡顿、半途续播后弹幕停止；进 UP 主主页返回后停止滚动；单屏分栏/全屏
+  HUD 弹幕与字幕图标顺序；长按倍速提示重复。
+- 弹幕改为按视频时间轴显示：修补 DFM `DrawTask.seek()` 的
+  `mStartRenderTime` 过滤，打开/刷新/前进后退时已在飞的弹幕按真实位置重建，
+  不再全部从右侧重新入场；普通暂停/缓冲恢复不重置时间轴。
+- 按住快进/快退优化：45s 回退缓冲复用已加载码流、扫描期间不闪 loading 圈、
+  步长按住后 4s→8s→15s 加速。
+- 单屏滑动 seek 后弹幕不对齐：ExoPlayer 先报 `isPlaying=false` 再报
+  discontinuity 的竞态，恢复播放时用 `timelineDirty` 强制对齐一次。
+- roadmap rc68：音频焦点、DASH 备份 CDN 轮换、扫描时间徽标、下载 Range/
+  最终大小校验与多段 durl 明确失败、直播重连指数退避 + host 轮换、
+  GitHub Actions CI。
+- 336 单测通过；已装 Duo 待用户复测。未 commit/tag/push/上传。
+
 ## 0.2.0-rc67（2026-12-03，第十二版测试版）
 
 - `bili-duo-0.2.0-rc67-release.apk`

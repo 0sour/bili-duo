@@ -10,6 +10,7 @@ import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -27,6 +28,7 @@ import androidx.media3.ui.PlayerView
 import cn.xfangfang.biliduo.BilibiliApp
 import cn.xfangfang.biliduo.BuildConfig
 import cn.xfangfang.biliduo.data.api.BilibiliApi
+import cn.xfangfang.biliduo.data.model.DashStream
 import cn.xfangfang.biliduo.data.local.AppSettings
 import cn.xfangfang.biliduo.data.local.WifiMonitor
 import java.io.IOException
@@ -43,6 +45,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
+
+/** Two stalls inside this window count as sustained network trouble. */
+private const val REBUFFER_WINDOW_MS = 30_000L
+private const val REBUFFER_TRIGGER_COUNT = 2
+/** Don't step down twice in a row while the new source is still settling. */
+private const val AUTO_DOWNGRADE_COOLDOWN_MS = 60_000L
+/** Ignore buffering right after a source/page/quality change. */
+private const val REBUFFER_GRACE_AFTER_SOURCE_MS = 8_000L
+/** A manual seek can buffer on the new GOP without the network being bad. */
+private const val SEEK_REBUFFER_GRACE_MS = 4_000L
 
 /**
  * The only ExoPlayer owner in the app.
@@ -88,16 +100,35 @@ class PlayerController(
         .setLoadControl(
             // ExoPlayer's default waits for 2.5s of media before the first
             // frame. On the Duo's WiFi that reads as a long black screen, so
-            // start after 0.5s and rebuffer after 1.2s; keep a generous 50s
+            // start after 0.5s and rebuffer after 1.2s; keep a generous
             // forward buffer for normal playback.
+            //
+            // The back buffer is what makes L2/R2 rewind usable: without it
+            // every PREVIOUS_SYNC keyframe seek re-downloads the GOP from the
+            // CDN, which looked like repeated "loading" freezes. Retaining
+            // from keyframes lets ExoPlayer reuse already loaded samples.
+            // Keep 60s forward + 45s back so the media3 default ~125MB video
+            // allocator is not forced to trim aggressively.
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(
                     15_000,
-                    50_000,
+                    60_000,
                     500,
                     1_200,
                 )
+                .setBackBuffer(45_000, true)
                 .build()
+        )
+        // Ask Android for audio focus as a movie player. Without this the app
+        // kept playing over calls/notifications/other media and only handled
+        // headphone unplug (setHandleAudioBecomingNoisy). ExoPlayer pauses for
+        // transient losses and ducks where the platform requests it.
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            true,
         )
         .build().apply {
         playWhenReady = false
@@ -110,6 +141,8 @@ class PlayerController(
                 }
                 if (state == Player.STATE_ENDED) {
                     handleEnded()
+                } else if (state == Player.STATE_BUFFERING) {
+                    maybeHandleRebuffer()
                 }
                 syncState()
             }
@@ -174,6 +207,9 @@ class PlayerController(
                 // only after the frame is really on screen.
                 frameSeq.value = frameSeq.value + 1L
                 awaitingSeekFrame = false
+                // The retry succeeded; the next failure starts from the primary
+                // URL again instead of staying on a backup edge.
+                sourceRetryCount = 0
                 _state.update { it.copy(hasRenderedFrame = true) }
                 syncState()
             }
@@ -214,8 +250,16 @@ class PlayerController(
     private var lastLiveRecoveryAt = 0L
     private var qualityFallbackAttempted = false
     private var sourceRetryCount = 0
+    /** Force one media-source rebuild even if the refreshed URL is unchanged. */
+    private var forceSourceRebuild = false
     private var lastSourceErrorAt = 0L
     private var sourceRetryJob: Job? = null
+
+    /** Consecutive mid-playback stalls, used by the optional auto downgrade. */
+    private var rebufferCount = 0
+    private var lastRebufferAt = 0L
+    private var lastAutoDowngradeAt = 0L
+    private var ignoreRebufferUntil = 0L
 
     init {
         scope.launch {
@@ -303,6 +347,12 @@ class PlayerController(
         val max = if (duration == C.TIME_UNSET || duration <= 0L) Long.MAX_VALUE else duration
         val target = positionMs.coerceIn(0L, max)
         player.seekTo(target)
+        // A user seek often buffers on the new GOP; don't count that as a
+        // weak-network stall.
+        ignoreRebufferUntil = maxOf(
+            ignoreRebufferUntil,
+            SystemClock.elapsedRealtime() + SEEK_REBUFFER_GRACE_MS,
+        )
         syncState()
     }
 
@@ -596,7 +646,11 @@ class PlayerController(
 
         val cid = uiState.currentPage?.cid
         val audioUrl = uiState.dashAudio?.getUrl()
-        if (url == lastUrl && cid == lastCid && audioUrl == lastAudioUrl) return
+        if (!forceSourceRebuild &&
+            url == lastUrl && cid == lastCid && audioUrl == lastAudioUrl
+        ) {
+            return
+        }
 
         val firstPrepare = lastCid == null
         val pageChanged = lastCid != null && cid != null && cid != lastCid
@@ -620,9 +674,14 @@ class PlayerController(
         lastUrl = url
         lastAudioUrl = audioUrl
         lastCid = cid
+        forceSourceRebuild = false
         pausedByWifi = false
         handlingEnded = false
         pendingSeekMs = targetPosition.takeIf { it > 0L }
+        // A source change (start, part, quality) always buffers. Don't let
+        // that setup window count as a network stall.
+        ignoreRebufferUntil = SystemClock.elapsedRealtime() + REBUFFER_GRACE_AFTER_SOURCE_MS
+        rebufferCount = 0
 
         if (BuildConfig.DEBUG) {
             Log.d(
@@ -662,11 +721,14 @@ class PlayerController(
         }
         val dashVideo = uiState.dashVideo
         if (uiState.isDash && dashVideo != null) {
+            // Source retries rotate through the backup CDNs Bilibili returns
+            // in `backup_url`. A dead edge node otherwise burned all three
+            // retries on the same URL; the first retry now starts at backup 0.
             val videoSource = ProgressiveMediaSource.Factory(dataSourceFactory)
-                .createMediaSource(MediaItem.fromUri(dashVideo.getUrl()))
+                .createMediaSource(MediaItem.fromUri(dashSourceUrl(dashVideo)))
             val audioSource = uiState.dashAudio?.let {
                 ProgressiveMediaSource.Factory(dataSourceFactory)
-                    .createMediaSource(MediaItem.fromUri(it.getUrl()))
+                    .createMediaSource(MediaItem.fromUri(dashSourceUrl(it)))
             }
             return if (audioSource != null) {
                 MergingMediaSource(videoSource, audioSource)
@@ -676,6 +738,19 @@ class PlayerController(
         }
         return ProgressiveMediaSource.Factory(dataSourceFactory)
             .createMediaSource(MediaItem.fromUri(uiState.videoUrl ?: ""))
+    }
+
+    /**
+     * Primary URL on the first attempt; on retry N use `backup_url[N-1]`.
+     * Bilibili returns several edges per stream; rotating spreads retries
+     * across them instead of hammering the same failed node.
+     */
+    private fun dashSourceUrl(stream: DashStream): String {
+        val primary = stream.getUrl()
+        if (sourceRetryCount <= 0) return primary
+        val backups = stream.getBackupUrls()
+        if (backups.isEmpty()) return primary
+        return backups[(sourceRetryCount - 1) % backups.size]
     }
 
     /**
@@ -699,6 +774,7 @@ class PlayerController(
                 "live=${state.isLive} code=${error.errorCode}",
         )
         _state.update { it.copy(error = null, isBuffering = true, isPlaying = false) }
+        forceSourceRebuild = true
         sourceRetryJob?.cancel()
         sourceRetryJob = scope.launch {
             // Back off a little further each time so a short WiFi/CDN flap can
@@ -775,6 +851,36 @@ class PlayerController(
         _state.value = State()
     }
 
+    /**
+     * Optional weak-network policy: after two stalls inside 30s, drop one
+     * ordinary quality tier and show a notice. Scrubbing, seek rebuffers and
+     * the initial source setup are excluded.
+     */
+    private fun maybeHandleRebuffer() {
+        val now = SystemClock.elapsedRealtime()
+        val ui = viewModel.uiState.value
+        if (!AppSettings.autoDowngradeQuality) return
+        if (ui.isLive || ui.isPreview || ui.isLoading) return
+        if (scrubActive || awaitingSeekFrame) return
+        if (!player.playWhenReady) return
+        if (!_state.value.hasRenderedFrame) return
+        if (now < ignoreRebufferUntil) return
+        rebufferCount = if (now - lastRebufferAt <= REBUFFER_WINDOW_MS) {
+            rebufferCount + 1
+        } else {
+            1
+        }
+        lastRebufferAt = now
+        if (rebufferCount < REBUFFER_TRIGGER_COUNT) return
+        if (now - lastAutoDowngradeAt < AUTO_DOWNGRADE_COOLDOWN_MS) return
+        if (viewModel.autoDowngradeQuality()) {
+            lastAutoDowngradeAt = now
+            ignoreRebufferUntil = now + REBUFFER_GRACE_AFTER_SOURCE_MS
+            Log.w(BilibiliApp.TAG, "PlayerController: rebuffering, auto quality downgrade")
+        }
+        rebufferCount = 0
+    }
+
     private fun syncState() {
         if (released) return
         val duration = player.duration.let { if (it == C.TIME_UNSET) 0L else it.coerceAtLeast(0L) }
@@ -798,7 +904,13 @@ class PlayerController(
         _state.update {
             it.copy(
                 isPlaying = player.isPlaying,
-                isBuffering = player.playbackState == Player.STATE_BUFFERING,
+                // Each paused sync-point seek briefly enters STATE_BUFFERING.
+                // Reporting that while a scrub is active made the console's
+                // play button flash its spinner on every step, which read as
+                // "loading" stutter. The scrub's own frame/position gating is
+                // the visible progress indicator.
+                isBuffering = !scrubActive &&
+                    player.playbackState == Player.STATE_BUFFERING,
                 playbackState = player.playbackState,
                 positionMs = position,
                 durationMs = duration,
@@ -808,6 +920,9 @@ class PlayerController(
                 liveOffsetMs = liveOffset,
             )
         }
+        // Warm the next part well before auto-play reaches the end. Only while
+        // actually playing, so a paused tail does not keep refetching.
+        if (player.isPlaying) viewModel.maybePrefetchNext(position, duration)
     }
 
     /**

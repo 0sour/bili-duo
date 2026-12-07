@@ -272,9 +272,16 @@ public class DrawTask implements IDrawTask {
         mContext.mGlobalFlagValues.updateSyncOffsetTimeFlag();
         mContext.mGlobalFlagValues.updatePrepareFlag();
         mRunningDanmakus = new Danmakus(Danmakus.ST_BY_LIST);
-        mStartRenderTime = mills < 1000 ? 0 : mills;
+        // Do NOT set mStartRenderTime to the seek target. DanmakuRenderer
+        // drops every item whose start time is before startRenderTime, so a
+        // non-zero value made all danmaku that should already be in flight
+        // reappear from the right edge after every seek (Bili-Duo). Keeping
+        // 0 keeps the whole [position - MAX_DURATION, position + MAX_DURATION]
+        // window eligible, so items are laid out at their real elapsed
+        // positions, matching the video timeline.
+        mStartRenderTime = 0;
         mRenderingState.reset();
-        mRenderingState.endTime = mStartRenderTime;
+        mRenderingState.endTime = mills;
         mLastBeginMills = mLastEndMills = 0;
 
         if (danmakuList != null) {

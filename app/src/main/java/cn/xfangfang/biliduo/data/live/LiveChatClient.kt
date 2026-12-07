@@ -21,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -47,6 +48,8 @@ class LiveChatClient(
     private var heartbeatJob: Job? = null
     private var connectJob: Job? = null
     private var reconnectJob: Job? = null
+    private var reconnectAttempt = 0
+    private var hostIndex = 0
     private val messageSeq = AtomicLong(0L)
 
     @Volatile
@@ -81,9 +84,16 @@ class LiveChatClient(
                 return@launch
             }
             if (stopped) return@launch
-            val host = config.hosts.firstOrNull()?.host
-                ?.takeIf { it.isNotBlank() }
-                ?: DEFAULT_HOST
+            // Rotate through every host the config returns; a dead edge node
+            // otherwise kept failing forever because only hosts[0] was used.
+            val hosts = config.hosts
+                .mapNotNull { it.host.takeIf(String::isNotBlank) }
+                .distinct()
+            val host = if (hosts.isEmpty()) {
+                DEFAULT_HOST
+            } else {
+                hosts[hostIndex++ % hosts.size]
+            }
             val request = Request.Builder()
                 .url("wss://$host/sub")
                 .build()
@@ -100,8 +110,11 @@ class LiveChatClient(
 
     private fun scheduleReconnect() {
         if (stopped || reconnectJob?.isActive == true) return
+        val waitMs = liveReconnectDelayMs(reconnectAttempt) +
+            Random.nextLong(0L, 500L)
+        reconnectAttempt = (reconnectAttempt + 1).coerceAtMost(6)
         reconnectJob = scope.launch {
-            delay(RECONNECT_DELAY_MS)
+            delay(waitMs)
             if (!stopped) connect()
         }
     }
@@ -208,6 +221,8 @@ class LiveChatClient(
                         .asJsonObject.get("code")?.asInt
                 }.getOrNull()
                 if (code == 0) {
+                    // Auth succeeded: a later disconnect starts from 1s again.
+                    reconnectAttempt = 0
                     postState(LiveChatState.CONNECTED)
                 } else {
                     postState(LiveChatState.DISCONNECTED)
@@ -272,6 +287,5 @@ class LiveChatClient(
         const val OP_AUTH = 7
         const val OP_AUTH_REPLY = 8
         const val HEARTBEAT_INTERVAL_MS = 30_000L
-        const val RECONNECT_DELAY_MS = 3_000L
     }
 }

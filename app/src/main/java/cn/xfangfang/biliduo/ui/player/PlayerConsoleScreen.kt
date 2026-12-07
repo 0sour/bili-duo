@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -86,6 +87,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -151,6 +153,7 @@ import cn.xfangfang.biliduo.data.model.CommentPicture
 import cn.xfangfang.biliduo.data.model.QualityOption
 import cn.xfangfang.biliduo.data.model.UserVideoItem
 import cn.xfangfang.biliduo.data.model.VideoPage
+import cn.xfangfang.biliduo.data.model.VideoShotData
 import cn.xfangfang.biliduo.data.repository.BilibiliRepository
 import cn.xfangfang.biliduo.duo.DuoMode
 import cn.xfangfang.biliduo.duo.DuoOverlay
@@ -231,6 +234,26 @@ fun PlayerConsoleScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val repository = remember { BilibiliRepository() }
+    // Single-screen only: warm the sprite metadata after the first frame so it
+    // never competes with startup. The dual console shows the video on the top
+    // panel while dragging, so it deliberately has no thumbnail fetch.
+    val videoShot by produceState<VideoShotData?>(
+        initialValue = null,
+        singleScreen,
+        ui.currentPage?.cid,
+        ui.videoInfo?.bvid,
+        playback.hasRenderedFrame,
+    ) {
+        val cid = ui.currentPage?.cid ?: return@produceState
+        val shotBvid = ui.videoInfo?.bvid.orEmpty()
+        if (!singleScreen || ui.isLive || ui.isPreview ||
+            ui.localFiles.isNotEmpty() || shotBvid.isBlank() || cid <= 0L ||
+            !playback.hasRenderedFrame
+        ) {
+            return@produceState
+        }
+        value = repository.getVideoShot(shotBvid, cid).getOrNull()
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val videoPreferenceManager = remember {
         VideoPreferenceManager(
@@ -310,8 +333,10 @@ fun PlayerConsoleScreen(
         controller.beginSeekScrub(direction)
         controller.setSeekHint(direction)
         seekHoldJob = scope.launch {
+            val startedAt = SystemClock.elapsedRealtime()
             while (true) {
-                if (!controller.seekStepAndAwaitFrame(direction * PLAYER_SEEK_STEP_MS)) {
+                val step = scrubStepMs(SystemClock.elapsedRealtime() - startedAt)
+                if (!controller.seekStepAndAwaitFrame(direction * step)) {
                     break
                 }
                 delay(PLAYER_SEEK_INTERVAL_MS)
@@ -2273,6 +2298,7 @@ fun PlayerConsoleScreen(
                             onVolume = { controller.setVolume(it) },
                             onSpeedBoost = { target -> setTouchHold(target) },
                         ),
+                        videoShot = videoShot,
                     )
                 }
 

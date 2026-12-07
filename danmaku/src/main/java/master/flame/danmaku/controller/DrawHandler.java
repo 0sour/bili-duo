@@ -559,11 +559,17 @@ public class DrawHandler extends Handler {
         return d;
     }
 
-    /** Playback rate supplied by the external player; clamped to sanity. */
+    /**
+     * Playback rate supplied by the external player; clamped to sanity.
+     *
+     * 0 is allowed on purpose: a paused player must not advance the media
+     * clock even if a queued RESUME/START message races with PAUSE. Playback
+     * resumes with a fresh anchor at its normal speed.
+     */
     private float currentPlaybackSpeed() {
         AbsDanmakuSync sync = mContext == null ? null : mContext.danmakuSync;
         float speed = sync == null ? 1f : sync.getPlaybackSpeed();
-        return Math.max(0.1f, Math.min(8f, speed));
+        return Math.max(0f, Math.min(8f, speed));
     }
 
     private long mediaTimeAt(long uptime) {
