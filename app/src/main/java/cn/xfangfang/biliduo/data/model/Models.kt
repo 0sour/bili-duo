@@ -467,6 +467,16 @@ data class DashData(
     val flac: DashFlac? = null
 )
 
+data class DashSegmentBase(
+    @SerializedName("Initialization") val initializationUpper: String = "",
+    @SerializedName("initialization") val initializationLower: String = "",
+    @SerializedName("indexRange") val indexRangeCamel: String = "",
+    @SerializedName("index_range") val indexRangeSnake: String = "",
+) {
+    fun getInitialization(): String = initializationUpper.ifEmpty { initializationLower }
+    fun getIndexRange(): String = indexRangeCamel.ifEmpty { indexRangeSnake }
+}
+
 data class DashStream(
     val id: Int = 0,
     @SerializedName("baseUrl") val baseUrl: String = "",
@@ -481,10 +491,19 @@ data class DashStream(
     val height: Int = 0,
     @SerializedName("frameRate") val frameRate: String = "",
     @SerializedName("frame_rate") val frame_rate: String = "",
+    val sar: String = "",
+    @SerializedName("startWithSap") val startWithSap: Int = 0,
+    @SerializedName("start_with_sap") val start_with_sap: Int = 0,
+    @SerializedName("SegmentBase") val segmentBaseUpper: DashSegmentBase? = null,
+    @SerializedName("segment_base") val segmentBaseLower: DashSegmentBase? = null,
     val codecid: Int = 0
 ) {
     fun getUrl(): String = baseUrl.ifEmpty { base_url }
     fun getBackupUrls(): List<String> = (backupUrl ?: backup_url ?: emptyList())
+    fun resolveMimeType(): String = mimeType.ifEmpty { mime_type }
+    fun resolveFrameRate(): String = frameRate.ifEmpty { frame_rate }
+    fun resolveStartWithSap(): Int = if (startWithSap != 0) startWithSap else start_with_sap
+    fun getSegmentBase(): DashSegmentBase? = segmentBaseUpper ?: segmentBaseLower
 }
 
 data class DashDolby(

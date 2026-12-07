@@ -123,4 +123,129 @@ class LivePlayResultTest {
         assertNull(null.selectLivePlayResult())
         assertNull(LivePlayurl(stream = emptyList()).selectLivePlayResult())
     }
+
+    @Test
+    fun buildsOrderedFallbackCandidatesWithPrimaryHostsBeforeBackups() {
+        fun multiHostCodec(name: String, path: String) = LiveCodecInfo(
+            codecName = name,
+            currentQn = 250,
+            acceptQn = listOf(10000, 400, 250),
+            baseUrl = path,
+            urlInfo = listOf(
+                LiveUrlInfo(host = "https://primary.example", extra = "?order=1"),
+                LiveUrlInfo(host = "https://backup.example", extra = "?order=2"),
+            ),
+        )
+
+        val result = LivePlayurl(
+            stream = listOf(
+                LiveStreamInfo(
+                    protocolName = "http_stream",
+                    format = listOf(
+                        LiveFormatInfo(
+                            "flv",
+                            listOf(
+                                multiHostCodec("hevc", "/flv_hevc.flv"),
+                                multiHostCodec("avc", "/flv_avc.flv"),
+                            ),
+                        )
+                    ),
+                ),
+                LiveStreamInfo(
+                    protocolName = "http_hls",
+                    format = listOf(
+                        LiveFormatInfo(
+                            "fmp4",
+                            listOf(
+                                multiHostCodec("hevc", "/fmp4_hevc.m3u8"),
+                                multiHostCodec("avc", "/fmp4_avc.m3u8"),
+                            ),
+                        ),
+                        LiveFormatInfo(
+                            "ts",
+                            listOf(
+                                multiHostCodec("hevc", "/ts_hevc.m3u8"),
+                                multiHostCodec("avc", "/ts_avc.m3u8"),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ).selectLivePlayResult()
+
+        assertEquals("https://primary.example/ts_avc.m3u8?order=1", result?.url)
+        assertEquals(
+            listOf(
+                "https://primary.example/ts_avc.m3u8?order=1",
+                "https://primary.example/flv_avc.flv?order=1",
+                "https://primary.example/fmp4_avc.m3u8?order=1",
+                "https://primary.example/ts_hevc.m3u8?order=1",
+                "https://primary.example/fmp4_hevc.m3u8?order=1",
+                "https://backup.example/ts_avc.m3u8?order=2",
+                "https://backup.example/flv_avc.flv?order=2",
+                "https://backup.example/fmp4_avc.m3u8?order=2",
+                "https://backup.example/ts_hevc.m3u8?order=2",
+                "https://backup.example/fmp4_hevc.m3u8?order=2",
+            ),
+            result?.candidateUrls,
+        )
+    }
+
+    @Test
+    fun fallsBackToFlvHevcOnlyWhenNoOtherPlayableStreamExists() {
+        val result = LivePlayurl(
+            stream = listOf(
+                LiveStreamInfo(
+                    protocolName = "http_stream",
+                    format = listOf(
+                        LiveFormatInfo(
+                            "flv",
+                            listOf(codec(name = "hevc", baseUrl = "/only_hevc.flv?")),
+                        )
+                    ),
+                )
+            ),
+        ).selectLivePlayResult()
+
+        assertEquals("https://cdn.example/only_hevc.flv?token=abc", result?.url)
+        assertFalse(result?.isHls == true)
+        assertEquals(listOf("https://cdn.example/only_hevc.flv?token=abc"), result?.candidateUrls)
+    }
+
+    @Test
+    fun deduplicatesBlankAndDuplicateCandidateUrls() {
+        val result = LivePlayurl(
+            stream = listOf(
+                LiveStreamInfo(
+                    protocolName = "http_hls",
+                    format = listOf(
+                        LiveFormatInfo(
+                            "ts",
+                            listOf(
+                                LiveCodecInfo(
+                                    codecName = "avc",
+                                    currentQn = 250,
+                                    baseUrl = " ",
+                                    urlInfo = listOf(LiveUrlInfo(host = "https://cdn.example", extra = "a")),
+                                ),
+                                LiveCodecInfo(
+                                    codecName = "avc",
+                                    currentQn = 250,
+                                    baseUrl = "/ts.m3u8?",
+                                    urlInfo = listOf(
+                                        LiveUrlInfo(host = "https://cdn1.example", extra = "t=1"),
+                                        LiveUrlInfo(host = "https://cdn1.example", extra = "t=1"),
+                                        LiveUrlInfo(host = "   ", extra = "   "),
+                                    ),
+                                ),
+                            ),
+                        )
+                    ),
+                )
+            ),
+        ).selectLivePlayResult()
+
+        assertEquals("https://cdn1.example/ts.m3u8?t=1", result?.url)
+        assertEquals(listOf("https://cdn1.example/ts.m3u8?t=1"), result?.candidateUrls)
+    }
 }
