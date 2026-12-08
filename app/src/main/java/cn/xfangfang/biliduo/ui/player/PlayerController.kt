@@ -10,11 +10,13 @@ import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -22,16 +24,17 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.ui.PlayerView
 import cn.xfangfang.biliduo.BilibiliApp
 import cn.xfangfang.biliduo.BuildConfig
 import cn.xfangfang.biliduo.data.api.BilibiliApi
-import cn.xfangfang.biliduo.data.model.DashStream
 import cn.xfangfang.biliduo.data.local.AppSettings
 import cn.xfangfang.biliduo.data.local.WifiMonitor
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -96,6 +99,17 @@ class PlayerController(
         OkHttpDataSource.Factory(BilibiliApi.httpClient),
     )
 
+    private val liveFastDataSourceFactory: DefaultDataSource.Factory by lazy {
+        val fastClient = BilibiliApi.httpClient.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+        DefaultDataSource.Factory(
+            appContext,
+            OkHttpDataSource.Factory(fastClient),
+        )
+    }
+
     val player: ExoPlayer = ExoPlayer.Builder(appContext)
         .setLoadControl(
             // ExoPlayer's default waits for 2.5s of media before the first
@@ -157,12 +171,25 @@ class PlayerController(
 
             override fun onPlayerError(error: PlaybackException) {
                 // Bilibili's HLS live window is very short. ExoPlayer often
-                // reports BehindLiveWindow right after prepare; recreate the
-                // media source at the live edge instead of showing an error.
+                // reports BehindLiveWindow on slow starts or CDN stalls.
                 if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW &&
                     viewModel.uiState.value.isLive
                 ) {
                     val now = SystemClock.elapsedRealtime()
+                    if (_state.value.hasRenderedFrame && now - lastLiveRecoveryAt > 5_000L) {
+                        lastLiveRecoveryAt = now
+                        _state.update {
+                            it.copy(error = null, isBuffering = true, isPlaying = false)
+                        }
+                        if (BuildConfig.DEBUG) {
+                            Log.d(BilibiliApp.TAG, "PlayerController: live behind window, seeking to live edge")
+                        }
+                        this@apply.seekToDefaultPosition()
+                        this@apply.prepare()
+                        this@apply.playWhenReady = true
+                        return
+                    }
+                    if (tryAdvanceLiveCandidate(error)) return
                     if (now - lastLiveRecoveryAt > 5_000L) {
                         lastLiveRecoveryAt = now
                         lastUrl = null
@@ -178,6 +205,7 @@ class PlayerController(
                         return
                     }
                 }
+                if (viewModel.uiState.value.isLive && tryAdvanceLiveCandidate(error)) return
                 val currentQn = viewModel.uiState.value.currentQuality?.quality ?: 0
                 if (maybeRetrySource(error)) return
                 if (!qualityFallbackAttempted && currentQn >= 120 &&
@@ -239,6 +267,8 @@ class PlayerController(
     private var lastUrl: String? = null
     private var lastAudioUrl: String? = null
     private var lastCid: Long? = null
+    private var lastLiveRoomId: Long = 0L
+    private var lastLiveQn: Int = 0
     private var pendingSeekMs: Long? = null
     private var activeAid: Long = 0L
     private var activeCid: Long? = null
@@ -537,6 +567,9 @@ class PlayerController(
 
     fun retry() {
         if (released) return
+        sourceRetryJob?.cancel()
+        sourceRetryJob = null
+        sourceRetryCount = 0
         _state.update { it.copy(error = null, isBuffering = true) }
         val ui = viewModel.uiState.value
         if (ui.isLive) {
@@ -584,9 +617,15 @@ class PlayerController(
         player.setSeekParameters(SeekParameters.EXACT)
         player.stop()
         player.clearMediaItems()
+        sourceRetryJob?.cancel()
+        sourceRetryJob = null
+        sourceRetryCount = 0
         lastUrl = null
         lastAudioUrl = null
         lastCid = null
+        lastLiveRoomId = 0L
+        lastLiveQn = 0
+        lastLiveRecoveryAt = 0L
         pendingSeekMs = null
         activeAid = 0L
         activeCid = null
@@ -664,7 +703,16 @@ class PlayerController(
 
         activeAid = uiState.videoInfo?.aid ?: uiState.localAid
         activeCid = cid
-        if (firstPrepare || pageChanged) {
+        val liveSessionChanged = uiState.isLive &&
+            (uiState.liveRoomId != lastLiveRoomId || uiState.liveQn != lastLiveQn)
+        if (uiState.isLive) {
+            if (liveSessionChanged) {
+                qualityFallbackAttempted = false
+                sourceRetryCount = 0
+                lastLiveRecoveryAt = 0L
+            }
+            _state.update { it.copy(hasRenderedFrame = false) }
+        } else if (firstPrepare || pageChanged) {
             qualityFallbackAttempted = false
             sourceRetryCount = 0
             // Show the top-screen preview/poster again until the new source
@@ -675,6 +723,8 @@ class PlayerController(
         lastAudioUrl = audioUrl
         lastCid = cid
         forceSourceRebuild = false
+        lastLiveRoomId = if (uiState.isLive) uiState.liveRoomId else 0L
+        lastLiveQn = if (uiState.isLive) uiState.liveQn else 0
         pausedByWifi = false
         handlingEnded = false
         pendingSeekMs = targetPosition.takeIf { it > 0L }
@@ -704,53 +754,48 @@ class PlayerController(
         syncState()
     }
 
+    @OptIn(UnstableApi::class)
     private fun buildMediaSource(uiState: PlayerUiState): MediaSource {
         val url = uiState.videoUrl.orEmpty()
         if (uiState.isLive) {
+            val hasFallback = uiState.hasNextLiveCandidate
+            val liveFactory = if (hasFallback) liveFastDataSourceFactory else dataSourceFactory
+            val loadErrorPolicy = LiveLoadErrorHandlingPolicy(
+                hasFallback = hasFallback,
+                hasRenderedFrame = { _state.value.hasRenderedFrame },
+            )
             return if (url.contains(".m3u8", ignoreCase = true)) {
-                HlsMediaSource.Factory(dataSourceFactory)
+                HlsMediaSource.Factory(liveFactory)
                     // fMP4/TS streams can prepare from the multivariant
                     // playlist instead of downloading every variant first.
                     .setAllowChunklessPreparation(true)
+                    .setLoadErrorHandlingPolicy(loadErrorPolicy)
                     .createMediaSource(MediaItem.fromUri(url))
             } else {
-                // Some lines only expose FLV.
-                ProgressiveMediaSource.Factory(dataSourceFactory)
+                // Some lines only expose FLV, or fail over to FLV from HLS.
+                ProgressiveMediaSource.Factory(liveFactory)
+                    .setLoadErrorHandlingPolicy(loadErrorPolicy)
                     .createMediaSource(MediaItem.fromUri(url))
             }
         }
-        val dashVideo = uiState.dashVideo
-        if (uiState.isDash && dashVideo != null) {
-            // Source retries rotate through the backup CDNs Bilibili returns
-            // in `backup_url`. A dead edge node otherwise burned all three
-            // retries on the same URL; the first retry now starts at backup 0.
-            val videoSource = ProgressiveMediaSource.Factory(dataSourceFactory)
-                .createMediaSource(MediaItem.fromUri(dashSourceUrl(dashVideo)))
-            val audioSource = uiState.dashAudio?.let {
-                ProgressiveMediaSource.Factory(dataSourceFactory)
-                    .createMediaSource(MediaItem.fromUri(dashSourceUrl(it)))
-            }
-            return if (audioSource != null) {
-                MergingMediaSource(videoSource, audioSource)
-            } else {
-                videoSource
-            }
-        }
-        return ProgressiveMediaSource.Factory(dataSourceFactory)
-            .createMediaSource(MediaItem.fromUri(uiState.videoUrl ?: ""))
+        return buildDashOrProgressiveMediaSource(
+            uiState = uiState,
+            dataSourceFactory = dataSourceFactory,
+            urlOffset = sourceRetryCount,
+        )
     }
 
-    /**
-     * Primary URL on the first attempt; on retry N use `backup_url[N-1]`.
-     * Bilibili returns several edges per stream; rotating spreads retries
-     * across them instead of hammering the same failed node.
-     */
-    private fun dashSourceUrl(stream: DashStream): String {
-        val primary = stream.getUrl()
-        if (sourceRetryCount <= 0) return primary
-        val backups = stream.getBackupUrls()
-        if (backups.isEmpty()) return primary
-        return backups[(sourceRetryCount - 1) % backups.size]
+    private fun tryAdvanceLiveCandidate(error: PlaybackException): Boolean {
+        if (!viewModel.uiState.value.isLive) return false
+        if (!viewModel.advanceLiveCandidate()) return false
+        sourceRetryJob?.cancel()
+        sourceRetryJob = null
+        Log.w(
+            BilibiliApp.TAG,
+            "PlayerController: switching live candidate after error code=${error.errorCode}",
+        )
+        _state.update { it.copy(error = null, isBuffering = true, isPlaying = false) }
+        return true
     }
 
     /**
@@ -842,9 +887,15 @@ class PlayerController(
         reportNow()
         player.stop()
         player.clearMediaItems()
+        sourceRetryJob?.cancel()
+        sourceRetryJob = null
+        sourceRetryCount = 0
         lastUrl = null
         lastAudioUrl = null
         lastCid = null
+        lastLiveRoomId = 0L
+        lastLiveQn = 0
+        lastLiveRecoveryAt = 0L
         pendingSeekMs = null
         activeAid = 0L
         activeCid = null
@@ -970,6 +1021,23 @@ class PlayerController(
         Player.STATE_READY -> "READY"
         Player.STATE_ENDED -> "ENDED"
         else -> "UNKNOWN"
+    }
+
+    @OptIn(UnstableApi::class)
+    private class LiveLoadErrorHandlingPolicy(
+        private val hasFallback: Boolean,
+        private val hasRenderedFrame: () -> Boolean,
+    ) : DefaultLoadErrorHandlingPolicy() {
+        override fun getMinimumLoadableRetryCount(dataType: Int): Int {
+            if (!hasFallback) return super.getMinimumLoadableRetryCount(dataType)
+            if (!hasRenderedFrame()) return 0
+            return if (dataType == C.DATA_TYPE_MANIFEST) 1 else 2
+        }
+
+        override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            if (hasFallback && !hasRenderedFrame()) return C.TIME_UNSET
+            return super.getRetryDelayMsFor(loadErrorInfo)
+        }
     }
 
     private companion object {

@@ -64,6 +64,8 @@ data class PlayerUiState(
     val qualityFallbackNotice: String? = null,
     val dashVideo: DashStream? = null,
     val dashAudio: DashStream? = null,
+    val dashDurationMs: Long = 0L,
+    val dashMinBufferTimeSec: Double = 1.5,
     val isDash: Boolean = false,
     val localFiles: Map<Long, String> = emptyMap(),
     val localAid: Long = 0L,
@@ -113,9 +115,14 @@ data class PlayerUiState(
     val liveDetail: LiveRoomDetail? = null,
     val liveQualities: List<QualityOption> = emptyList(),
     val liveQn: Int = 10000,
+    val liveCandidateUrls: List<String> = emptyList(),
+    val liveCandidateIndex: Int = 0,
     /** Opening/ending windows for the current page; empty when unmarked. */
     val skipRanges: List<PlaybackSkipRange> = emptyList(),
-)
+) {
+    val hasNextLiveCandidate: Boolean
+        get() = isLive && liveCandidateIndex + 1 < liveCandidateUrls.size
+}
 
 class PlayerViewModel(
     private val repository: BilibiliRepository = BilibiliRepository(),
@@ -427,11 +434,15 @@ class PlayerViewModel(
                 .onSuccess { play ->
                     if (_uiState.value.liveRoomId != roomId) return@onSuccess
                     val detail = _uiState.value.liveDetail ?: cached
+                    val candidates = play.candidateUrls.ifEmpty {
+                        listOfNotNull(play.url.takeIf { it.isNotBlank() })
+                    }
+                    val activeUrl = candidates.firstOrNull() ?: play.url
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         error = null,
                         isLive = true,
-                        videoUrl = play.url,
+                        videoUrl = activeUrl,
                         videoInfo = null,
                         currentPage = null,
                         pages = emptyList(),
@@ -440,6 +451,8 @@ class PlayerViewModel(
                         liveQualities = play.qualities,
                         currentQuality = play.currentQuality,
                         liveQn = play.currentQuality?.quality ?: qn,
+                        liveCandidateUrls = candidates,
+                        liveCandidateIndex = 0,
                         isDash = false,
                         availableSubtitles = emptyList(),
                         currentSubtitle = null,
@@ -476,6 +489,25 @@ class PlayerViewModel(
             ?: state.liveDetail?.roomId
             ?: return
         loadLive(roomId, state.liveQn, refreshDetail = true)
+    }
+
+    /** Switch immediately to the next live fallback candidate URL if one remains. */
+    fun advanceLiveCandidate(): Boolean {
+        val state = _uiState.value
+        if (!state.isLive) return false
+        val nextIndex = state.liveCandidateIndex + 1
+        val nextUrl = state.liveCandidateUrls.getOrNull(nextIndex) ?: return false
+        Log.w(
+            BilibiliApp.TAG,
+            "PlayerVM: live candidate fallback ${nextIndex + 1}/${state.liveCandidateUrls.size}",
+        )
+        _uiState.value = state.copy(
+            isLoading = false,
+            error = null,
+            videoUrl = nextUrl,
+            liveCandidateIndex = nextIndex,
+        )
+        return true
     }
 
     /** Poll viewer count / live status without touching playback. */
@@ -1332,6 +1364,10 @@ class PlayerViewModel(
             val audioStream = defaultAudio?.stream
 
             val videoUrl = videoStream?.getUrl()
+            val dashDurationMs = playUrlInfo.timelength.takeIf { it > 0L }
+                ?: (dash.duration * 1000L).takeIf { it > 0L }
+                ?: ((_uiState.value.currentPage?.duration ?: 0L) * 1000L)
+            val dashMinBufferTimeSec = dash.minBufferTime.takeIf { it > 0.0 } ?: 1.5
 
             _uiState.value = _uiState.value.copy(
                 videoUrl = videoUrl,
@@ -1341,12 +1377,14 @@ class PlayerViewModel(
                 currentAudio = defaultAudio,
                 dashVideo = videoStream,
                 dashAudio = audioStream,
+                dashDurationMs = dashDurationMs,
+                dashMinBufferTimeSec = dashMinBufferTimeSec,
                 isDash = true,
                 isLoading = false,
                 isPreview = playUrlInfo.isPreview == 1,
                 previewToast = playUrlInfo.previewToast.orEmpty(),
             )
-            Log.d(BilibiliApp.TAG, "PlayerVM: default quality=${defaultQuality?.description} videoUrl=${videoUrl?.take(80)}")
+            Log.d(BilibiliApp.TAG, "PlayerVM: default quality=${defaultQuality?.description}")
         } else {
             val url = playUrlInfo.durl?.firstOrNull()?.url
             if (url != null) {

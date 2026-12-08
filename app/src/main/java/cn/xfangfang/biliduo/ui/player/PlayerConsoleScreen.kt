@@ -4843,8 +4843,12 @@ private fun CommentRow(
                     )
                 }
                 Spacer(Modifier.height(3.dp))
-                val bodyLong = comment.content.message.length > 60 ||
-                    comment.content.message.count { it == '\n' } >= 3
+                // Detect real overflow after layout instead of guessing from
+                // character count: wide glyphs and explicit line breaks can
+                // exceed three lines even when the string is short.
+                var bodyCanExpand by remember(comment.rpid, comment.content.message) {
+                    mutableStateOf(false)
+                }
                 Text(
                     text = comment.content.message,
                     color = DuoTextPrimary,
@@ -4852,8 +4856,11 @@ private fun CommentRow(
                     lineHeight = 17.sp,
                     maxLines = if (bodyExpanded) Int.MAX_VALUE else 3,
                     overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { layout ->
+                        if (!bodyExpanded && layout.hasVisualOverflow) bodyCanExpand = true
+                    },
                 )
-                if (bodyLong) {
+                if (bodyCanExpand) {
                     Text(
                         text = if (bodyExpanded) "收起" else "展开全文",
                         color = DuoPink,
@@ -5026,6 +5033,10 @@ private fun ReplyRow(
     canDelete: Boolean,
     onDelete: () -> Unit,
 ) {
+    val toggleFocus = remember { FocusRequester() }
+    val toggleScope = rememberCoroutineScope()
+    var expanded by remember(reply.rpid, reply.content.message) { mutableStateOf(false) }
+    var canExpand by remember(reply.rpid, reply.content.message) { mutableStateOf(false) }
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
         AsyncImage(
             model = fixPic(reply.member.avatar),
@@ -5058,9 +5069,35 @@ private fun ReplyRow(
                 color = DuoTextPrimary,
                 fontSize = 10.5.sp,
                 lineHeight = 15.sp,
-                maxLines = 3,
+                maxLines = if (expanded) Int.MAX_VALUE else 3,
                 overflow = TextOverflow.Ellipsis,
+                onTextLayout = { layout ->
+                    if (!expanded && layout.hasVisualOverflow) canExpand = true
+                },
             )
+            if (canExpand) {
+                Text(
+                    text = if (expanded) "收起" else "展开全文",
+                    color = DuoPink,
+                    fontSize = 9.sp,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .focusRequester(toggleFocus)
+                        .duoFocusRing(RoundedCornerShape(3.dp))
+                        .clip(RoundedCornerShape(3.dp))
+                        .duoClickable {
+                            expanded = !expanded
+                            // Keep the ring on the link after the reply grows
+                            // or shrinks. The same 80ms settle is used by the
+                            // root comment toggle.
+                            toggleScope.launch {
+                                delay(80L)
+                                runCatching { toggleFocus.requestFocus() }
+                            }
+                        }
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                )
+            }
             reply.content.pictures?.takeIf { it.isNotEmpty() }?.let { pictures ->
                 CommentPicturesRow(pictures = pictures, onOpenImages = onOpenImages)
             }

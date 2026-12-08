@@ -26,8 +26,11 @@ android {
         applicationId = "cn.xfangfang.biliduo"
         minSdk = 24
         targetSdk = 34
-        versionCode = 73
-        versionName = "0.2.0-rc70"
+        // CI canary builds override the display name with the commit SHA.
+        // versionCode stays at the current release value so the artifact can
+        // overlay-install the released app (and be replaced by the next RC).
+        versionCode = providers.gradleProperty("canaryVersionCode").orNull?.toIntOrNull() ?: 74
+        versionName = providers.gradleProperty("canaryVersionName").orNull ?: "0.2.0-rc71"
     }
 
     signingConfigs {

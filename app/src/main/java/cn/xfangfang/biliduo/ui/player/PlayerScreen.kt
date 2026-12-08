@@ -47,7 +47,6 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -91,25 +90,7 @@ fun PlayerScreen(
     }
 
     val buildMediaSource: (PlayerUiState) -> MediaSource = { st ->
-        val dashVideo = st.dashVideo
-        if (st.isDash && dashVideo != null) {
-            val videoMediaItem = MediaItem.fromUri(dashVideo.getUrl())
-            val audioMediaItem = st.dashAudio?.let { MediaItem.fromUri(it.getUrl()) }
-            val videoSource = ProgressiveMediaSource.Factory(dataSourceFactory)
-                .createMediaSource(videoMediaItem)
-            val audioSource = audioMediaItem?.let {
-                ProgressiveMediaSource.Factory(dataSourceFactory)
-                    .createMediaSource(it)
-            }
-            if (audioSource != null) {
-                androidx.media3.exoplayer.source.MergingMediaSource(videoSource, audioSource)
-            } else {
-                videoSource
-            }
-        } else {
-            ProgressiveMediaSource.Factory(dataSourceFactory)
-                .createMediaSource(MediaItem.fromUri(st.videoUrl ?: ""))
-        }
+        buildDashOrProgressiveMediaSource(st, dataSourceFactory)
     }
 
     val player = remember {

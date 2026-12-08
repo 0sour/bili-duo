@@ -179,44 +179,100 @@ data class LivePlayResult(
     val qualities: List<QualityOption> = emptyList(),
     val currentQuality: QualityOption? = null,
     val liveStatus: Int = 0,
+    val candidateUrls: List<String> = if (url.isNotBlank()) listOf(url) else emptyList(),
 )
 
 /**
- * Pick the first usable HLS stream (ts, then fmp4, AVC before HEVC), falling
- * back to the FLV stream. Bilibili's ts playlist has a more stable live window
- * than fmp4, so it is preferred to avoid BehindLiveWindow churn on quality
- * changes. Pure so it can be unit tested without networking.
+ * Pick the first usable HLS stream (`ts`, AVC) while collecting ordered fallback
+ * candidates across FLV/fMP4/HEVC and backup CDN hosts (`url_info`). Overseas
+ * live edges on `ts/avc` frequently hang while FLV/fMP4/HEVC or backup hosts
+ * respond immediately; excluding `http_stream/flv/hevc` when any other codec is
+ * available avoids Media3 `FlvExtractor` codec-12 failures. Pure so it can be
+ * unit tested without networking.
  */
 fun LivePlayurl?.selectLivePlayResult(liveStatus: Int = 1): LivePlayResult? {
     val source = this ?: return null
     val descriptions = source.qualityDescriptions.orEmpty()
         .associate { it.qn to it.desc }
 
-    fun streamFor(protocol: String, formatOrder: List<String>): Pair<LiveCodecInfo, String>? {
-        for (formatName in formatOrder) {
-            for (stream in source.stream.orEmpty()) {
-                if (!stream.protocolName.equals(protocol, ignoreCase = true)) continue
-                for (format in stream.format.orEmpty()) {
-                    if (!format.formatName.equals(formatName, ignoreCase = true)) continue
-                    val codec = format.codec.orEmpty()
-                        .sortedBy { if (it.codecName.equals("avc", ignoreCase = true)) 0 else 1 }
-                        .firstOrNull { it.baseUrl.isNotBlank() && it.urlInfo.orEmpty().isNotEmpty() }
-                    if (codec != null) return codec to formatName
+    data class RankedCodec(
+        val priority: Int,
+        val codec: LiveCodecInfo,
+        val urls: List<String>,
+    )
+
+    fun codecUrls(codec: LiveCodecInfo): List<String> =
+        codec.urlInfo.orEmpty()
+            .filter { it.host.isNotBlank() }
+            .map { (it.host + codec.baseUrl + it.extra).trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+    fun priorityFor(protocol: String, format: String, codecName: String): Int? = when {
+        protocol.equals("http_hls", ignoreCase = true) &&
+            format.equals("ts", ignoreCase = true) &&
+            codecName.equals("avc", ignoreCase = true) -> 0
+        protocol.equals("http_stream", ignoreCase = true) &&
+            format.equals("flv", ignoreCase = true) &&
+            codecName.equals("avc", ignoreCase = true) -> 1
+        protocol.equals("http_hls", ignoreCase = true) &&
+            format.equals("fmp4", ignoreCase = true) &&
+            codecName.equals("avc", ignoreCase = true) -> 2
+        protocol.equals("http_hls", ignoreCase = true) &&
+            format.equals("ts", ignoreCase = true) &&
+            codecName.equals("hevc", ignoreCase = true) -> 3
+        protocol.equals("http_hls", ignoreCase = true) &&
+            format.equals("fmp4", ignoreCase = true) &&
+            codecName.equals("hevc", ignoreCase = true) -> 4
+        protocol.equals("http_hls", ignoreCase = true) &&
+            (format.equals("ts", ignoreCase = true) || format.equals("fmp4", ignoreCase = true)) -> 5
+        protocol.equals("http_stream", ignoreCase = true) &&
+            format.equals("flv", ignoreCase = true) &&
+            !codecName.equals("hevc", ignoreCase = true) -> 6
+        protocol.equals("http_stream", ignoreCase = true) &&
+            format.equals("flv", ignoreCase = true) &&
+            codecName.equals("hevc", ignoreCase = true) -> 7
+        else -> null
+    }
+
+    val allRanked = buildList {
+        for (stream in source.stream.orEmpty()) {
+            for (format in stream.format.orEmpty()) {
+                for (codec in format.codec.orEmpty()) {
+                    if (codec.baseUrl.isBlank()) continue
+                    val priority = priorityFor(stream.protocolName, format.formatName, codec.codecName)
+                        ?: continue
+                    val urls = codecUrls(codec)
+                    if (urls.isNotEmpty()) {
+                        add(RankedCodec(priority = priority, codec = codec, urls = urls))
+                    }
                 }
             }
         }
-        return null
-    }
+    }.sortedBy { it.priority }
 
-    val selected = streamFor("http_hls", listOf("ts", "fmp4"))
-        ?: streamFor("http_stream", listOf("flv"))
-    if (selected == null) return null
-    val (codec, _) = selected
-    val urlInfo = codec.urlInfo.orEmpty().firstOrNull() ?: return null
-    val url = urlInfo.host + codec.baseUrl + urlInfo.extra
-    if (url.isBlank()) return null
+    if (allRanked.isEmpty()) return null
 
-    val qualities = codec.acceptQn.orEmpty()
+    // Drop non-standard FLV HEVC (codec 12, unsupported by Media3 FlvExtractor)
+    // whenever any other playable candidate exists.
+    val hasNonFlvHevc = allRanked.any { it.priority < 7 }
+    val rankedCodecs = if (hasNonFlvHevc) allRanked.filter { it.priority < 7 } else allRanked
+
+    // Try distinct formats/CDN clusters (primary urlInfo[0]) before backup hosts
+    // (urlInfo[1..]) on the same cluster.
+    val candidateUrls = buildList {
+        for (entry in rankedCodecs) {
+            add(entry.urls.first())
+        }
+        for (entry in rankedCodecs) {
+            addAll(entry.urls.drop(1))
+        }
+    }.distinct()
+
+    val primaryCodec = rankedCodecs.first().codec
+    val url = candidateUrls.firstOrNull() ?: return null
+
+    val qualities = primaryCodec.acceptQn.orEmpty()
         .filter { it != 30000 }
         .distinct()
         .sortedDescending()
@@ -228,9 +284,9 @@ fun LivePlayurl?.selectLivePlayResult(liveStatus: Int = 1): LivePlayResult? {
             )
         }
     val current = QualityOption(
-        quality = codec.currentQn,
-        description = descriptions[codec.currentQn]?.takeIf { it.isNotBlank() }
-            ?: qualityName(codec.currentQn),
+        quality = primaryCodec.currentQn,
+        description = descriptions[primaryCodec.currentQn]?.takeIf { it.isNotBlank() }
+            ?: qualityName(primaryCodec.currentQn),
     )
     return LivePlayResult(
         url = url,
@@ -242,6 +298,7 @@ fun LivePlayurl?.selectLivePlayResult(liveStatus: Int = 1): LivePlayResult? {
         },
         currentQuality = current,
         liveStatus = liveStatus,
+        candidateUrls = candidateUrls,
     )
 }
 
