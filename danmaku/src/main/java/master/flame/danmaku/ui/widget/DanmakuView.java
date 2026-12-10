@@ -534,6 +534,14 @@ public class DanmakuView extends View implements IDanmakuView, IDanmakuViewContr
         return 0;
     }
 
+    /** Rendering timer value; see {@link DrawHandler#getTimerCurrentTime()}. */
+    public long getTimerCurrentTime() {
+        if (handler != null) {
+            return handler.getTimerCurrentTime();
+        }
+        return 0;
+    }
+
     @Override
     @SuppressLint("NewApi")
     public boolean isHardwareAccelerated() {

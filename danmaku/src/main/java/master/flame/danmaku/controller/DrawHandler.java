@@ -144,6 +144,15 @@ public class DrawHandler extends Handler {
 
     private long mRemainingTime;
 
+    /**
+     * Uptime of the previous timer sync. The media timer advances by the real
+     * wall-clock interval scaled by the playback speed instead of the
+     * per-frame rendering heuristic: on 90/120 Hz displays that heuristic
+     * (~16 ms per Choreographer callback) made the danmaku clock run faster
+     * than the video. Reset whenever the clock is anchored to the player.
+     */
+    private long mLastSyncUptime;
+
     private boolean mInSyncAction;
 
     private boolean mInWaitingState;
@@ -258,6 +267,10 @@ public class DrawHandler extends Handler {
                     Long position = (Long) msg.obj;
                     anchorMediaClock(SystemClock.uptimeMillis(), position);
                     timer.update(position);
+                    // Seek/resume positions are authoritative; the remaining
+                    // wall-clock correction from the previous playback segment
+                    // must not leak into getCurrentTime()/the next frame.
+                    mRemainingTime = 0;
                     mContext.mGlobalFlagValues.updateMeasureFlag();
                     if (drawTask != null)
                         drawTask.seek(position);
@@ -267,10 +280,18 @@ public class DrawHandler extends Handler {
                 removeMessages(DrawHandler.PAUSE);
                 quitFlag = false;
                 if (mReady) {
+                    // A PAUSE message that was removed by resume() before it
+                    // ran leaves pausedPosition at an older pause/start value.
+                    // Resuming from it rewinds the timer and replays the
+                    // danmaku that were on screen seconds ago. The timer itself
+                    // is monotonic during playback, so take the later value.
+                    long resumePosition = Math.max(pausedPosition, timer.currMillisecond);
+                    pausedPosition = resumePosition;
                     mRenderingState.reset();
                     mDrawTimes.clear();
-                    anchorMediaClock(SystemClock.uptimeMillis(), pausedPosition);
-                    timer.update(pausedPosition);
+                    anchorMediaClock(SystemClock.uptimeMillis(), resumePosition);
+                    timer.update(resumePosition);
+                    mRemainingTime = 0;
                     removeMessages(RESUME);
                     sendEmptyMessage(UPDATE);
                     drawTask.start();
@@ -512,51 +533,45 @@ public class DrawHandler extends Handler {
         }
         mInSyncAction = true;
         refreshSpeedAnchor(startMS);
-        long d = 0;
+        long elapsed = 0;
+        if (mLastSyncUptime > 0 && startMS > mLastSyncUptime) {
+            elapsed = startMS - mLastSyncUptime;
+        }
+        mLastSyncUptime = startMS;
         long time = mediaTimeAt(startMS);
         if (mNonBlockModeEnable) {
             if (mCallback != null) {
                 mCallback.updateTimer(timer);
-                d = timer.lastInterval();
             }
         } else if (!mDanmakusVisible || mRenderingState.nothingRendered || mInWaitingState) {
             timer.update(time);
-            mRemainingTime = 0;
             if (mCallback != null) {
                 mCallback.updateTimer(timer);
             }
         } else {
             long gapTime = time - timer.currMillisecond;
-            long averageTime = Math.max(mFrameUpdateRate, getAverageRenderingTime());
-            long advance;
-            if (gapTime > 2000 || mRenderingState.consumingTime > mCordonTime || averageTime > mCordonTime) {
-                d = gapTime;
-                gapTime = 0;
-                // Catch-up already covers a media-time gap; do not scale it again.
-                advance = d;
+            if (Math.abs(gapTime) > 500) {
+                // The player clock and the danmaku timer disagree (missed
+                // event, source rebuild, long stall). Snap to the player
+                // clock; a wall-clock advance cannot recover a large offset
+                // on its own.
+                timer.update(time);
             } else {
-                d = averageTime + gapTime / mFrameUpdateRate;
-                d = Math.max(mFrameUpdateRate, d);
-                d = Math.min(mCordonTime, d);
-                long a = d - mLastDeltaTime;
-                if (a > 3 && a < 8 && mLastDeltaTime >= mFrameUpdateRate && mLastDeltaTime <= mCordonTime) {
-                    d = mLastDeltaTime;
-                }
-                gapTime -= d;
-                mLastDeltaTime = d;
-                // d is wall-clock milliseconds; the timer runs in media time.
-                advance = (long) (d * mPlaybackSpeed);
+                // Real elapsed time (not the per-frame rendering estimate),
+                // scaled by the playback speed. This is refresh-rate
+                // independent: DFM's legacy estimate advanced ~16 ms on every
+                // Choreographer callback, so 90/120 Hz screens ran ahead of
+                // the video.
+                timer.add((long) (elapsed * mPlaybackSpeed));
             }
-            mRemainingTime = gapTime;
-            timer.add(advance);
             if (mCallback != null) {
                 mCallback.updateTimer(timer);
             }
-//            Log.e("DrawHandler", time+"|d:" + d  + "RemaingTime:" + mRemainingTime + ",gapTime:" + gapTime + ",rtim:" + mRenderingState.consumingTime + ",average:" + averageTime);
         }
+        mRemainingTime = 0;
 
         mInSyncAction = false;
-        return d;
+        return elapsed;
     }
 
     /**
@@ -581,6 +596,7 @@ public class DrawHandler extends Handler {
         mSpeedAnchorUptime = uptime;
         mSpeedAnchorMedia = mediaTime;
         mPlaybackSpeed = currentPlaybackSpeed();
+        mLastSyncUptime = uptime;
     }
 
     /** Keep the media clock continuous when the player changes speed. */
@@ -930,6 +946,15 @@ public class DrawHandler extends Handler {
             return timer.currMillisecond - mRemainingTime;
         }
         return mediaTimeAt(SystemClock.uptimeMillis());
+    }
+
+    /**
+     * The timer value actually used to lay out and draw danmaku. Unlike
+     * {@link #getCurrentTime()} this never includes the wall-clock correction
+     * term, so it is the right value for timeline alignment checks.
+     */
+    public long getTimerCurrentTime() {
+        return timer.currMillisecond;
     }
 
     public void clearDanmakusOnScreen() {

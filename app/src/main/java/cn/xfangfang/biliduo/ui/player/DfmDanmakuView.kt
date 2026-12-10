@@ -36,6 +36,26 @@ internal fun danmakuClockSpeed(isPlaying: Boolean, playbackSpeed: Float): Float 
 }
 
 /**
+ * Timeline differences below this are invisible for danmaku (sub-second) and
+ * seeking for them would only re-lay out the running danmaku.
+ */
+private const val DANMAKU_ALIGN_TOLERANCE_MS = 600L
+
+/** Resume is only worth a seek when the frozen dfm timer is this far off. */
+private const val DANMAKU_RESUME_TOLERANCE_MS = 400L
+
+/**
+ * Whether DFM's timeline is visibly away from the player position. Used when
+ * the view becomes visible again: the player may have kept running while the
+ * window was hidden, and resuming DFM from its frozen pause position would
+ * replay the batch that was on screen when it was hidden.
+ */
+internal fun shouldRealignDanmaku(
+    playerPositionMs: Long,
+    dfmTimeMs: Long,
+): Boolean = abs(playerPositionMs - dfmTimeMs) > DANMAKU_ALIGN_TOLERANCE_MS
+
+/**
  * Video danmaku powered by DanmakuFlameMaster.
  *
  * The app still owns XML parsing, filtering and preferences; DFM only allocates
@@ -81,6 +101,9 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
 
     /** Player position when the DFM clock was paused; -1 when playing. */
     private var pausedPlayerPositionMs = -1L
+
+    /** True when the layer was paused because its window became invisible. */
+    private var pausedByVisibility = false
 
     /**
      * Set when the player timeline jumped while DFM was frozen. ExoPlayer can
@@ -193,6 +216,7 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
         prepared = false
         preparing = false
         pausedPlayerPositionMs = -1L
+        pausedByVisibility = false
         timelineDirty = false
         // Keep `pending` and the applied identities: a Compose AndroidView can
         // be detached and re-attached without running update() again (window
@@ -211,12 +235,33 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
         super.onWindowVisibilityChanged(visibility)
         if (!prepared) return
         val player = observedPlayer
+        val view = dfm
         if (player != null) updateSyncSnapshot(player)
         if (visibility == View.VISIBLE) {
-            if (player?.isPlaying == true) dfm?.resume()
-            else if (player != null) dfm?.pause()
+            if (player?.isPlaying == true && view != null) {
+                // Only realign when this layer itself was paused by the window
+                // going away. The player may have kept running meanwhile, and
+                // resuming from DFM's frozen pause position would replay the
+                // batch that was on screen when it was hidden. Do not seek on
+                // every VISIBLE callback: if playback was never paused, DFM's
+                // clock is already authoritative.
+                if (pausedByVisibility &&
+                    shouldRealignDanmaku(
+                        player.currentPosition.coerceAtLeast(0L),
+                        view.getTimerCurrentTime(),
+                    )
+                ) {
+                    seekDfm(view, player.currentPosition.coerceAtLeast(0L))
+                }
+                pausedByVisibility = false
+                view.resume()
+            } else if (player != null) {
+                pausedByVisibility = false
+                view?.pause()
+            }
         } else {
-            dfm?.pause()
+            if (player?.isPlaying == true) pausedByVisibility = true
+            view?.pause()
         }
     }
 
@@ -320,6 +365,7 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
         updateSyncSnapshot(player)
         val position = player.currentPosition.coerceAtLeast(0L)
         pausedPlayerPositionMs = -1L
+        pausedByVisibility = false
         timelineDirty = false
         view.start(position)
         if (!player.isPlaying) pauseIfPaused(player, view)
@@ -409,15 +455,18 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
                 if (isPlaying) {
                     val position = player.currentPosition.coerceAtLeast(0L)
                     // Only realign when the position changed while DFM's clock
-                    // was frozen (paused progress-bar seek, L2/R2 scrub). An
-                    // ordinary pause/resume or a buffering stall keeps the same
-                    // position, and seeking then would re-lay out the whole
-                    // running window and look like a jump.
+                    // was frozen (paused progress-bar seek, L2/R2 scrub), or
+                    // when the frozen timer itself is visibly away from the
+                    // player (a missed seek event). An ordinary pause/resume
+                    // keeps both close; seeking then re-lays out the running
+                    // window and looks like a jump.
                     val pausedAt = pausedPlayerPositionMs
+                    val dfmTime = view.getTimerCurrentTime()
                     if (timelineDirty ||
-                        (pausedAt >= 0L && abs(position - pausedAt) > 250L)
+                        (pausedAt >= 0L && abs(position - pausedAt) > 250L) ||
+                        abs(position - dfmTime) > DANMAKU_RESUME_TOLERANCE_MS
                     ) {
-                        view.seekTo(position)
+                        seekDfm(view, position)
                     }
                     timelineDirty = false
                     pausedPlayerPositionMs = -1L
@@ -452,7 +501,7 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
                     view.pause()
                     return
                 }
-                view.seekTo(newPosition.positionMs)
+                seekDfm(view, newPosition.positionMs)
                 timelineDirty = false
                 pausedPlayerPositionMs = -1L
                 view.resume()
@@ -476,6 +525,14 @@ class DfmDanmakuView(context: Context) : FrameLayout(context) {
             player.isPlaying,
             player.playbackParameters.speed,
         )
+    }
+
+    /**
+     * Explicitly restart DFM's timeline at [position]. This clears the running
+     * window, so callers only do it for real jumps or a frozen-clock mismatch.
+     */
+    private fun seekDfm(view: DfmView, position: Long) {
+        view.seekTo(position.coerceAtLeast(0L))
     }
 
     private fun detachPlayer() {
