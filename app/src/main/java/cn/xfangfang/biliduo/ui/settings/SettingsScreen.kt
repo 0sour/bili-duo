@@ -806,6 +806,7 @@ private fun PlaySettings(
         // The rail's Right/A entry requests this exact row; without it the
         // request silently failed for the playback category.
         focusRequester = firstFocus,
+        modifier = settingsTopEdge(backFocus),
         options = videoQualityOptions.map { option ->
             DuoChoiceOption(
                 label = option.label,
