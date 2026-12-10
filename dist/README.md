@@ -4,6 +4,20 @@
 `*.apk`），需要时本地 `./gradlew assembleDebug` / `assembleRelease` 生成，或从
 GitHub Releases 下载。
 
+## 0.2.0-rc72（2026-12-10，修复版，已发布）
+
+- `bili-duo-0.2.0-rc72-release.apk`
+  - R8 minify，正式 release keystore 签名；可覆盖安装 rc70。
+  - 大小：4,724,540 字节
+  - APK SHA-256：`0a83d8c33b3c9fa09dacc209da306edeaf3ea82a6839ccba336774f00f83e0f5`
+- 修复 90/120Hz 高刷屏弹幕时钟跑快：不再整批重弹、左侧闪回或与画面错位；
+  暂停/继续、拖动进度、L2/R2、1.25x/1.5x 后保持同步；慢帧不再重复计时。
+- 合并 rc71 的海外播放改进：DASH SegmentBase 内存 MPD + 精确 Range、直播
+  多格式/多 CDN 候选与首帧前快速切换。
+- 主评论/楼中楼长回复按实际排版展开；Android 7.x 密码登录与下屏启动兼容；
+  设置→播放首行 Up 回页头。
+- 371 单测通过。
+
 ## 0.2.0-rc70（2026-12-07，本地候选，未发布）
 
 - `bili-duo-0.2.0-rc70-release.apk`

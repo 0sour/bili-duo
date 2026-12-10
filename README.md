@@ -10,32 +10,31 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.0--rc70-FB7299">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.0--rc72-FB7299">
   <img alt="status" src="https://img.shields.io/badge/status-test%20build-orange">
   <img alt="Android" src="https://img.shields.io/badge/Android-24%2B-3DDC84?logo=android&logoColor=white">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-1.9.23-7F52FF?logo=kotlin&logoColor=white">
   <img alt="Compose" src="https://img.shields.io/badge/Jetpack%20Compose-2024.04-4285F4?logo=jetpackcompose&logoColor=white">
   <img alt="Media3" src="https://img.shields.io/badge/Media3-1.4.1-FF6D00">
-  <img alt="tests" src="https://img.shields.io/badge/tests-356%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/tests-371%20passing-brightgreen">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
 </p>
 
 上屏只负责视频画面，下屏用一块 `Presentation` 承载完整 UI；手柄和触摸共用同一棵
 Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，也没有上屏 OSD。
 
-> 当前版本：**0.2.0-rc70**（versionCode 73，第十三版测试版）
-> 下载：https://github.com/0sour/bili-duo/releases/tag/v0.2.0-rc70
+> 当前版本：**0.2.0-rc72**（versionCode 75，第十四版测试版）
+> 下载：https://github.com/0sour/bili-duo/releases/tag/v0.2.0-rc72
 > 国内下载站：https://bili-duo.sourden.xyz/
-> 状态：功能完整的 **测试版**，356 个单元测试通过。rc70 合并 rc68/rc69/rc70
-> 三批改动：弹幕按视频时间轴显示，打开/刷新/seek/快进快退后不再从右侧重新
-> 入场，暂停、开关弹幕、卡顿、续播和进 UP 主页返回后继续滚动；L2/R2 按住
-> 快退/快进改为 45s 回退缓冲 + 关键帧扫描，上屏显示当前/总时间；自动连播
-> 结束前 12s 预取下一分P/剧集；设置→网络新增弱网自动降清晰度（默认关）；
-> 单屏全屏进度条拖动显示缩略图；播放器增加音频焦点、DASH 备份 CDN、下载
-> 完整性校验和直播重连退避。rc67 的私信只读、播放器截图、PGC 大会员引导，
-> 以及 rc65 的单屏模式、rc64 的消息中心/新番时间表、rc63 的 DFM 弹幕引擎
-> 和 rc50–rc66 的上下屏交换、番剧/影视索引、音轨/HDR/4K、追番追剧、视频
-> 合集与弹幕过滤继续保留。
+> 状态：功能完整的 **测试版**，371 个单元测试通过。rc72 合并 rc71 的海外
+> DASH/直播容灾与 rc72 的弹幕同步修复：90/120Hz 高刷屏上弹幕时钟不再跑快，
+> 暂停、拖动进度、L2/R2 快退快进和 1.25x/1.5x 后不会整批重滚或与画面错位；
+> 慢帧/掉帧不再重复计时。普通视频 DASH 改用 SegmentBase 内存 MPD + 精确
+> Range，直播增加多格式/多 CDN 候选并快速切换；主评论和楼中楼长回复按实际
+> 排版显示「展开全文/收起」；补齐 Android 7.x 的密码登录与下屏启动兼容。
+> rc67 的私信只读、播放器截图、PGC 大会员引导，以及 rc65 的单屏模式、
+> rc64 的消息中心/新番时间表、rc63 的 DFM 弹幕引擎和 rc50–rc66 的上下屏
+> 交换、番剧/影视索引、音轨/HDR/4K、追番追剧、视频合集与弹幕过滤继续保留。
 
 ## 界面预览
 
@@ -383,6 +382,14 @@ Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，
     与双屏不显示。播放器增加音频焦点、DASH 备份 CDN 轮换、下载 Range/最终
     大小校验与多段 durl 明确失败、直播重连指数退避 + host 轮换。356 单测
     通过；rc70 release 可覆盖安装 rc67（同 release key）。
+  - rc72 第十四版测试版（修复版）：修复 90/120Hz 高刷屏弹幕时钟跑快导致的
+    整批重弹、左侧闪回和与画面错位；暂停/继续、拖动进度、L2/R2 快退快进、
+    1.25x/1.5x 后继续保持同步；慢帧/掉帧不再重复计时。合并 rc71 的海外播放
+    改进：普通视频 DASH 使用 SegmentBase 内存 MPD + 精确 Range，避开海外 CDN
+    对无 Range 请求的 403/567；直播增加多格式/多 CDN 候选，首帧前快速失败
+    切换。主评论与楼中楼长回复按实际排版显示「展开全文/收起」；Android 7.x
+    密码登录与下屏启动不再崩溃；设置→播放第一行按上回页头返回键。371 单测
+    通过；rc72 release 可覆盖安装 rc70（同 release key）。
   - 登录、个人中心、历史/收藏/关注只读浏览；弹幕发送→撤回闭环。
 
 ### 未实现（代码层面）

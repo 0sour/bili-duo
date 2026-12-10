@@ -1,21 +1,21 @@
 {
-  "versionCode": 73,
-  "versionName": "0.2.0-rc70",
-  "tag": "v0.2.0-rc70",
+  "versionCode": 75,
+  "versionName": "0.2.0-rc72",
+  "tag": "v0.2.0-rc72",
   "downloads": [
     {
       "name": "cn",
-      "url": "https://bili-duo.sourden.xyz/releases/bili-duo-0.2.0-rc70-release.apk"
+      "url": "https://bili-duo.sourden.xyz/releases/bili-duo-0.2.0-rc72-release.apk"
     },
     {
       "name": "github",
-      "url": "https://github.com/0sour/bili-duo/releases/download/v0.2.0-rc70/bili-duo-0.2.0-rc70-release.apk"
+      "url": "https://github.com/0sour/bili-duo/releases/download/v0.2.0-rc72/bili-duo-0.2.0-rc72-release.apk"
     }
   ],
-  "size": 4668412,
-  "sha256": "91839f889608469f9e18d5c8a08ec4639865f1abf854a74f7cc8c9c3ec895e2a",
-  "notes": "· 合并 rc68/rc69/rc70：弹幕按视频时间轴显示，打开/刷新/seek/快进快退后不再从右侧重新入场；暂停、开关弹幕、卡顿、续播、进 UP 主页返回后继续滚动；暂停时开关弹幕保持冻结\n· 按住 L2/R2 快退/快进：45s 回退缓冲、扫描期间不闪 loading、步长 4s→8s→15s 加速，上屏显示当前/总时长\n· 自动连播结束前 12s 预取下一分P/剧集 playurl + 弹幕，切页弹幕立即显示\n· 设置→网络新增「弱网自动降清晰度」（默认关）：30s 内两次重缓冲降一档并提示，跳过 4K/HDR/1080P+，手动换清晰度后重新计\n· 单屏全屏进度条拖动显示 160×90 目标帧 + 时间；分栏和双屏不显示\n· 播放健壮性：音频焦点、DASH 备份 CDN 轮换、下载 Range/最终大小校验与多段 durl 明确失败、直播重连指数退避 + host 轮换\n· 356 单测通过；rc70 release 可覆盖安装 rc67（同 release key）",
-  "publishedAt": "2026-12-07T12:50:11Z",
+  "size": 4724540,
+  "sha256": "0a83d8c33b3c9fa09dacc209da306edeaf3ea82a6839ccba336774f00f83e0f5",
+  "notes": "· 修复 90/120Hz 高刷屏弹幕时钟跑快：不再整批重弹、左侧闪回或与画面错位；暂停/继续、拖动进度、L2/R2 快退快进、1.25x/1.5x 后仍保持同步\n· 慢帧/掉帧时不再重复计时，连续操作或长时间播放后弹幕不会逐渐超前\n· 普通视频 DASH 改用 SegmentBase 内存 MPD + 精确 Range，海外 CDN 不再因缺少 Range 拒绝；直播增加多格式/多 CDN 候选，首帧前快速失败并自动切换\n· 主评论与楼中楼长回复按实际排版显示「展开全文 / 收起」，窄窗口和带换行内容也能展开\n· Android 7.x 兼容：密码登录 Base64、下屏启动 re-home 不再崩溃（minSdk 24）\n· 设置→播放第一行按上回到页头返回键\n· 371 个单元测试通过；同 release key，可覆盖安装 rc70 并保留数据",
+  "publishedAt": "2026-12-10T13:41:10Z",
   "minSdk": 24,
   "channel": "beta"
 }
