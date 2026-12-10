@@ -593,6 +593,13 @@ docs/
 本项目从 [bilibili-pure-apk](https://github.com/yearzen1/bilibili-pure-apk)（MIT）
 起步，保留其 B 站 API、登录、DASH 播放、评论、历史、收藏、字幕和下载能力。
 
+**代码贡献**
+
+- [@hwang207](https://github.com/hwang207)：PR #4 — 普通视频 DASH
+  `SegmentBase` + `DashMediaSource`、直播多格式/多 CDN 候选与首帧前快速切换
+  （随 rc72 发布）。
+
+
 双屏 / 焦点设计参考了以下项目（仅作研究与交互参考，未包含其代码）：
 
 - [wiliwili](https://github.com/xfangfang/wiliwili) — C++/borealis 的主机风格播放器
