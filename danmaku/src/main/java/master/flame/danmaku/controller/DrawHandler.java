@@ -423,8 +423,7 @@ public class DrawHandler extends Handler {
         }
         d = mDanmakuView.drawDanmakus();
         removeMessages(UPDATE);
-        if (d > mCordonTime2) {  // this situation may be cuased by ui-thread waiting of DanmakuView, so we sync-timer at once
-            timer.add(d);
+        if (d > mCordonTime2) {  // slow frame; wall-clock sync already counts its time
             mDrawTimes.clear();
         }
         if (!mDanmakusVisible) {
@@ -469,8 +468,7 @@ public class DrawHandler extends Handler {
                         continue;
                     }
                     d = mDanmakuView.drawDanmakus();
-                    if (d > mCordonTime2) {  // this situation may be cuased by ui-thread waiting of DanmakuView, so we sync-timer at once
-                        timer.add(d);
+                    if (d > mCordonTime2) {  // slow frame; wall-clock sync already counts its time
                         mDrawTimes.clear();
                     }
                     if (!mDanmakusVisible) {
@@ -510,8 +508,7 @@ public class DrawHandler extends Handler {
         }
         d = mDanmakuView.drawDanmakus();
         removeMessages(UPDATE);
-        if (d > mCordonTime2) {  // this situation may be cuased by ui-thread waiting of DanmakuView, so we sync-timer at once
-            timer.add(d);
+        if (d > mCordonTime2) {  // slow frame; wall-clock sync already counts its time
             mDrawTimes.clear();
         }
         if (!mDanmakusVisible) {
