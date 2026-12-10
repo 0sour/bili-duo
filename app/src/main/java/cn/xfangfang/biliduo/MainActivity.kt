@@ -579,9 +579,11 @@ class MainActivity : ComponentActivity() {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
             putExtra(EXTRA_REHOMED, true)
         }
-        val options = ActivityOptions.makeBasic()
-            .setLaunchDisplayId(Display.DEFAULT_DISPLAY)
-            .toBundle()
+        val optionsBuilder = ActivityOptions.makeBasic()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            optionsBuilder.setLaunchDisplayId(Display.DEFAULT_DISPLAY)
+        }
+        val options = optionsBuilder.toBundle()
         return runCatching {
             startActivity(relaunch, options)
             finish()

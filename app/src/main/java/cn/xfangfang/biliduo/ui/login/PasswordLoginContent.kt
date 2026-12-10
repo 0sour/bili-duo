@@ -1,5 +1,6 @@
 package cn.xfangfang.biliduo.ui.login
 
+import android.util.Base64
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -31,7 +32,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.security.KeyFactory
 import java.security.spec.X509EncodedKeySpec
-import java.util.Base64
 import javax.crypto.Cipher
 
 @Composable
@@ -210,12 +210,12 @@ private fun encryptPassword(salt: String, publicKeyPem: String, password: String
         .replace("-----END PUBLIC KEY-----", "")
         .replace("\n", "")
         .replace("\r", "")
-    val keyBytes = Base64.getDecoder().decode(pem)
+    val keyBytes = Base64.decode(pem, Base64.DEFAULT)
     val keySpec = X509EncodedKeySpec(keyBytes)
     val keyFactory = KeyFactory.getInstance("RSA")
     val publicKey = keyFactory.generatePublic(keySpec)
     val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding")
     cipher.init(Cipher.ENCRYPT_MODE, publicKey)
     val encrypted = cipher.doFinal((salt + password).toByteArray())
-    return Base64.getEncoder().encodeToString(encrypted)
+    return Base64.encodeToString(encrypted, Base64.NO_WRAP)
 }
