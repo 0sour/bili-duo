@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -29,10 +30,14 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.xfangfang.biliduo.data.local.GamepadLabels
 import cn.xfangfang.biliduo.data.local.GamepadStyle
+import cn.xfangfang.biliduo.data.local.GamepadStyleStore
 import cn.xfangfang.biliduo.duo.DuoSessionViewModel
 import cn.xfangfang.biliduo.ui.common.DuoPalette
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
 
 /**
  * First-run handheld-style chooser. It is intentionally skippable: skipping
@@ -44,12 +49,15 @@ fun GamepadStyleSetupOverlay(
     onSkip: () -> Unit,
     session: DuoSessionViewModel? = null,
 ) {
-    val focuses = remember { List(3) { FocusRequester() } }
+    val focuses = remember { List(4) { FocusRequester() } }
     var focusedIndex by remember { mutableIntStateOf(-1) }
+    val currentStyle by GamepadStyleStore.style.collectAsState()
 
     DisposableEffect(session) {
         session?.setBackInterceptor { true }
-        session?.setHintOverride("方向键选择 · 底部确认 · 右侧返回")
+        session?.setHintOverride(
+            "方向键选择 · ${currentStyle.confirmLabel} 确认 · ${currentStyle.backLabel} 返回",
+        )
         onDispose {
             session?.setBackInterceptor(null)
             session?.setHintOverride(null)
@@ -59,7 +67,14 @@ fun GamepadStyleSetupOverlay(
         // The Home feed may request focus after its first cards arrive; keep
         // the setup layer's focus until it is dismissed.
         while (true) {
-            if (focusedIndex < 0) runCatching { focuses[0].requestFocus() }
+            if (focusedIndex < 0) {
+                requestDuoFocusWhenReady(
+                    focuses[0],
+                    DuoFocusController.interactionEpoch(),
+                    allowRailLocked = true,
+                    maxFrames = 1,
+                )
+            }
             delay(120L)
         }
     }
@@ -86,8 +101,14 @@ fun GamepadStyleSetupOverlay(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "按钮位置固定：底部确认 · 右侧返回 · 左侧刷新。\n" +
-                    "请选择与 RP Duo 系统设置一致的布局；之后可在 设置 → 手柄 修改。",
+                text = "按键位置固定：底部确认、右侧返回、左侧刷新。\n" +
+                    "Xbox / Retro 用于 RP Duo 内置手柄，提示固定按实体印字显示" +
+                    "（${GamepadLabels.CONFIRM} 确认 · ${GamepadLabels.BACK} 返回 · " +
+                    "${GamepadLabels.ACTION} 刷新 · ${GamepadLabels.UNBOUND} 未绑定）；\n" +
+                    "DS 用于外接索尼 DualSense / DS4，提示为 " +
+                    "${GamepadLabels.DS_CONFIRM} 确认 · ${GamepadLabels.DS_BACK} 返回 · " +
+                    "${GamepadLabels.DS_ACTION} 刷新 · ${GamepadLabels.DS_UNBOUND} 未绑定。\n" +
+                    "之后可在 设置 → 手柄 修改。",
                 color = DuoPalette.Secondary,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
@@ -107,18 +128,27 @@ fun GamepadStyleSetupOverlay(
                 onFocused = { focusedIndex = if (it) 1 else -1 },
                 onClick = { onChoose(GamepadStyle.RETRO) },
             )
+            Spacer(Modifier.height(8.dp))
+            GamepadOptionRow(
+                style = GamepadStyle.DS,
+                focusRequester = focuses[2],
+                onFocused = { focusedIndex = if (it) 2 else -1 },
+                onClick = { onChoose(GamepadStyle.DS) },
+            )
             Spacer(Modifier.height(12.dp))
 
+            val skipPress = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(38.dp)
-                    .focusRequester(focuses[2])
+                    .focusRequester(focuses[3])
                     .onFocusChanged {
-                        if (it.isFocused) focusedIndex = 2 else if (focusedIndex == 2) focusedIndex = -1
+                        if (it.isFocused) focusedIndex = 3 else if (focusedIndex == 3) focusedIndex = -1
                     }
                     .duoFocusRing(RoundedCornerShape(8.dp))
-                    .duoClickable(onClick = onSkip)
+                    .duoPressEffect(skipPress)
+                    .duoClickable(enabled = true, interactionSource = skipPress, onClick = onSkip)
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -130,7 +160,7 @@ fun GamepadStyleSetupOverlay(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "方向键选择 · 底部确认 · 右侧返回",
+                text = "方向键选择 · ${currentStyle.confirmLabel} 确认 · ${currentStyle.backLabel} 返回",
                 color = DuoPalette.Tertiary,
                 fontSize = 9.sp,
             )
@@ -145,6 +175,7 @@ private fun GamepadOptionRow(
     onFocused: (Boolean) -> Unit,
     onClick: () -> Unit,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -152,9 +183,10 @@ private fun GamepadOptionRow(
             .focusRequester(focusRequester)
             .onFocusChanged { onFocused(it.isFocused) }
             .duoFocusRing(RoundedCornerShape(10.dp))
+            .duoPressEffect(pressSource)
             .background(DuoPalette.Surface, RoundedCornerShape(10.dp))
             .border(1.dp, DuoPalette.Outline, RoundedCornerShape(10.dp))
-            .duoClickable(onClick = onClick)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -167,15 +199,17 @@ private fun GamepadOptionRow(
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                text = style.faceLayout,
-                color = if (style == GamepadStyle.RETRO) DuoPalette.Pink else DuoPalette.Secondary,
+                text = style.systemHint,
+                color = DuoPalette.Secondary,
                 fontSize = 10.sp,
             )
         }
-        Text(
-            text = if (style == GamepadStyle.XBOX) "默认" else "实体丝印",
-            color = DuoPalette.Tertiary,
-            fontSize = 9.sp,
-        )
+        if (style == GamepadStyle.XBOX) {
+            Text(
+                text = "默认",
+                color = DuoPalette.Tertiary,
+                fontSize = 9.sp,
+            )
+        }
     }
 }

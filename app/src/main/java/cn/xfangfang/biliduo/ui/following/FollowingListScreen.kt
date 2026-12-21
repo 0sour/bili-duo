@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package cn.xfangfang.biliduo.ui.following
 
 import android.widget.Toast
@@ -33,9 +35,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +66,10 @@ import cn.xfangfang.biliduo.ui.common.DuoPalette
 import cn.xfangfang.biliduo.ui.common.DuoPillButton
 import cn.xfangfang.biliduo.ui.common.DuoSearchField
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoPageFocusGate
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.duo.restoreDuoPageFocusLater
 import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
@@ -71,6 +79,11 @@ import cn.xfangfang.biliduo.ui.top.TopPersonUi
 import cn.xfangfang.biliduo.util.fixPic
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoCollapsibleRow
+import cn.xfangfang.biliduo.ui.duo.DuoDeferred
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
 
 @Composable
 fun FollowingListScreen(
@@ -92,12 +105,22 @@ fun FollowingListScreen(
     val firstItemFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
     val loginFocus = remember { FocusRequester() }
+    val entryEpoch = remember { DuoFocusController.interactionEpoch() }
+    var listFocusEpoch by remember { mutableLongStateOf(-1L) }
+    var lastFocusedKey by rememberSaveable { mutableStateOf<Long?>(null) }
+    val itemFocuses = remember { mutableMapOf<Long, FocusRequester>() }
     var searchMode by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
     var confirmUnfollow by remember { mutableStateOf<FollowingItem?>(null) }
     var actionFocus by remember { mutableStateOf<FocusRequester?>(null) }
+    var removingKey by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(uiState.items, removingKey) {
+        val key = removingKey ?: return@LaunchedEffect
+        if (uiState.items.none { it.mid == key }) removingKey = null
+    }
 
     fun exitSearch() {
+        listFocusEpoch = DuoFocusController.interactionEpoch()
         searchMode = false
         searchText = ""
         if (uiState.searchQuery != null) viewModel.clearSearch()
@@ -140,11 +163,14 @@ fun FollowingListScreen(
         }
     }
 
+    RegisterDuoPrimaryFocus(
+        "following_primary",
+        if (uiState.items.isNotEmpty()) firstItemFocus else retryFocus,
+    )
     LaunchedEffect(Unit) { if (loggedIn) viewModel.load() }
     LaunchedEffect(loggedIn) {
         if (!loggedIn) {
-            delay(80)
-            runCatching { loginFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(loginFocus, entryEpoch)
         }
     }
 
@@ -162,24 +188,44 @@ fun FollowingListScreen(
         }
     }
 
-    LaunchedEffect(uiState.isLoading, searchMode) {
-        if (!searchMode && uiState.items.isNotEmpty() && !uiState.isLoading) {
-            delay(80)
-            runCatching { firstItemFocus.requestPageFocus() }
+    LaunchedEffect(uiState.isLoading, searchMode, uiState.items.size, uiState.error) {
+        if (!searchMode && !uiState.isLoading) {
+            val epoch = if (listFocusEpoch >= 0L) listFocusEpoch else entryEpoch
+            if (uiState.items.isNotEmpty()) {
+                val savedKey = lastFocusedKey
+                val savedIndex = if (savedKey != null && !DuoPageFocusGate.railLocked) {
+                    uiState.items.indexOfFirst { it.mid == savedKey }
+                } else {
+                    -1
+                }
+                if (savedIndex >= 0) {
+                    val target = if (savedIndex == 0) firstItemFocus
+                    else itemFocuses.getOrPut(savedKey!!) { FocusRequester() }
+                    scope.launch {
+                        runCatching { listState.scrollToItem(savedIndex) }
+                        requestDuoFocusWhenReady(target, epoch, maxFrames = 4)
+                    }
+                } else {
+                    requestDuoFocusWhenReady(firstItemFocus, epoch)
+                }
+            } else if (uiState.error != null) {
+                requestDuoFocusWhenReady(retryFocus, epoch)
+            }
+            listFocusEpoch = -1L
         }
     }
     LaunchedEffect(searchMode) {
         if (searchMode) {
             searchText = uiState.searchQuery.orEmpty()
             // C: keep the ring on 取消 instead of focusing the input.
-            delay(80)
-            runCatching { searchCancelFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(searchCancelFocus, DuoFocusController.interactionEpoch())
         } else {
             keyboard?.hide()
         }
     }
     LaunchedEffect(uiState.actionError) {
         uiState.actionError?.let {
+            removingKey = null
             Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
             viewModel.clearActionError()
         }
@@ -198,6 +244,7 @@ fun FollowingListScreen(
                 true
             }
             searchMode -> session?.setBackInterceptor {
+                listFocusEpoch = DuoFocusController.interactionEpoch()
                 searchMode = false
                 true
             }
@@ -300,15 +347,21 @@ fun FollowingListScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         items(uiState.items, key = { it.mid }) { item ->
+                            val removing = removingKey == item.mid
+                            Box(modifier = Modifier.animateItemPlacement()) {
+                            DuoCollapsibleRow(removing = removing) {
                             FollowingRow(
                                 item = item,
-                                firstFocus = if (item.mid == uiState.items.firstOrNull()?.mid) firstItemFocus else null,
+                                firstFocus = if (removing) null else if (item.mid == uiState.items.firstOrNull()?.mid) firstItemFocus
+                                else itemFocuses.getOrPut(item.mid) { FocusRequester() },
+                                removing = removing,
                                 onClick = { onUploaderClick(item.mid) },
                                 onUnfollow = { focus ->
                                     actionFocus = focus
                                     confirmUnfollow = item
                                 },
                                 onFocused = { focused ->
+                                    lastFocusedKey = focused.mid
                                     onTopPerson(
                                         TopPersonUi(
                                             eyebrow = "FOLLOWING / 关注",
@@ -323,6 +376,8 @@ fun FollowingListScreen(
                                     )
                                 },
                             )
+                            }
+                            }
                         }
                         item(key = "footer") {
                             Box(
@@ -361,9 +416,25 @@ fun FollowingListScreen(
             confirmText = "取消关注",
             danger = true,
             onConfirm = {
+                val index = uiState.items.indexOfFirst { it.mid == item.mid }
+                val nextItem = uiState.items.getOrNull(index + 1) ?: uiState.items.getOrNull(index - 1)
                 confirmUnfollow = null
                 actionFocus = null
-                viewModel.unfollow(item.mid)
+                lastFocusedKey = nextItem?.mid
+                val epoch = DuoFocusController.interactionEpoch()
+                listFocusEpoch = epoch
+                if (nextItem != null) {
+                    val target = if (nextItem.mid == uiState.items.firstOrNull()?.mid) {
+                        firstItemFocus
+                    } else {
+                        itemFocuses.getOrPut(nextItem.mid) { FocusRequester() }
+                    }
+                    scope.launch { requestDuoFocusWhenReady(target, epoch, maxFrames = 4) }
+                }
+                removingKey = item.mid
+                DuoDeferred.runAfter(DuoMotion.COLLAPSE_MS.toLong()) {
+                    viewModel.unfollow(item.mid)
+                }
             },
             onCancel = {
                 closeUnfollowConfirm()
@@ -377,6 +448,7 @@ fun FollowingListScreen(
 private fun FollowingRow(
     item: FollowingItem,
     firstFocus: FocusRequester?,
+    removing: Boolean = false,
     onClick: () -> Unit,
     onUnfollow: (FocusRequester) -> Unit,
     onFocused: (FollowingItem) -> Unit = {},
@@ -384,6 +456,8 @@ private fun FollowingRow(
     var contentFocused by remember { mutableStateOf(false) }
     var actionFocused by remember { mutableStateOf(false) }
     val actionFocus = remember { FocusRequester() }
+    val pressSource = remember { MutableInteractionSource() }
+    val unfollowPress = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(10.dp)
 
     Row(
@@ -408,7 +482,12 @@ private fun FollowingRow(
                     contentFocused = it.isFocused
                     if (it.isFocused) onFocused(item)
                 }
-                .duoClickable(onClick = onClick)
+                .then(
+                    if (removing) Modifier
+                    else Modifier
+                        .duoPressEffect(pressSource)
+                        .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+                )
                 .padding(start = 8.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -445,24 +524,27 @@ private fun FollowingRow(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .focusRequester(actionFocus)
-                .height(28.dp)
-                .duoFocusRing(RoundedCornerShape(7.dp))
-                .clip(RoundedCornerShape(7.dp))
-                .border(1.dp, DuoPalette.Outline, RoundedCornerShape(7.dp))
-                .onFocusChanged { actionFocused = it.isFocused }
-                .duoClickable { onUnfollow(actionFocus) }
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "已关注",
-                color = if (actionFocused) DuoPalette.Pink else DuoPalette.Secondary,
-                fontSize = 10.sp,
-            )
+        if (!removing) {
+            Box(
+                modifier = Modifier
+                    .focusRequester(actionFocus)
+                    .height(28.dp)
+                    .duoFocusRing(RoundedCornerShape(7.dp))
+                    .duoPressEffect(unfollowPress)
+                    .clip(RoundedCornerShape(7.dp))
+                    .border(1.dp, DuoPalette.Outline, RoundedCornerShape(7.dp))
+                    .onFocusChanged { actionFocused = it.isFocused }
+                    .duoClickable(enabled = true, interactionSource = unfollowPress) { onUnfollow(actionFocus) }
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "已关注",
+                    color = if (actionFocused) DuoPalette.Pink else DuoPalette.Secondary,
+                    fontSize = 10.sp,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
         }
-        Spacer(Modifier.width(8.dp))
     }
 }

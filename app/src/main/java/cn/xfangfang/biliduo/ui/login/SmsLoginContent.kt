@@ -36,6 +36,8 @@ import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
 
 @Composable
 fun SmsLoginContent(
@@ -68,9 +70,12 @@ fun SmsLoginContent(
     }
 
     LaunchedEffect(Unit) {
-        delay(100)
         // A: focus the phone field, but the read-only gate keeps the IME shut.
-        runCatching { phoneFocus.requestFocus() }
+        cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady(
+            phoneFocus,
+            cn.xfangfang.biliduo.ui.duo.DuoFocusController.interactionEpoch(),
+            allowRailLocked = true,
+        )
     }
 
     LaunchedEffect(countdown) {
@@ -260,14 +265,16 @@ private fun SendCodeButton(
     onClick: () -> Unit,
 ) {
     val active = enabled && countdown == 0
+    val pressSource = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .width(106.dp)
             .height(56.dp)
             .duoFocusRing(RoundedCornerShape(8.dp))
+            .duoPressEffect(pressSource, active)
             .clip(RoundedCornerShape(8.dp))
             .background(loginSurfaceColor)
-            .duoClickable(enabled = active, onClick = onClick)
+            .duoClickable(enabled = active, interactionSource = pressSource, onClick = onClick)
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {

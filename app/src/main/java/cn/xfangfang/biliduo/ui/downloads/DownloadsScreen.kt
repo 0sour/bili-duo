@@ -1,4 +1,10 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package cn.xfangfang.biliduo.ui.downloads
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
@@ -37,10 +43,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +77,16 @@ import cn.xfangfang.biliduo.ui.common.DuoPalette
 import cn.xfangfang.biliduo.ui.common.DuoPillButton
 import cn.xfangfang.biliduo.ui.common.DuoSearchField
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
+import cn.xfangfang.biliduo.ui.duo.DuoCollapsibleRow
+import cn.xfangfang.biliduo.ui.duo.DuoDeferred
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabContent
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabColumn
+import cn.xfangfang.biliduo.ui.duo.DuoPageFocusGate
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.duo.restoreDuoPageFocusLater
 import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
@@ -80,6 +98,14 @@ import cn.xfangfang.biliduo.util.fixPic
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import cn.xfangfang.biliduo.ui.duo.DuoSlidingIndicator
+import cn.xfangfang.biliduo.ui.duo.DuoFilterRailSurface
+import cn.xfangfang.biliduo.ui.duo.DuoFilterLeadIcon
 
 @Composable
 fun DownloadsScreen(
@@ -111,13 +137,50 @@ fun DownloadsScreen(
     var confirmDeleteGroup by remember { mutableStateOf<DownloadGroup?>(null) }
     var confirmClearCompleted by remember { mutableStateOf(false) }
     var pendingActionFocus by remember { mutableStateOf<FocusRequester?>(null) }
-    var lastFilterShortcutAt by remember { mutableStateOf(0L) }
-    var focusContentOnFilterShortcut by remember { mutableStateOf(false) }
+    var pendingListEpoch by remember { mutableLongStateOf(-1L) }
+    var pendingFilterFocus by remember { mutableStateOf(false) }
+    var pendingFilterEpoch by remember { mutableLongStateOf(-1L) }
+    var chipOwnsFocus by remember { mutableStateOf(false) }
+    val entryEpoch = remember { DuoFocusController.interactionEpoch() }
+    val resumeAllFocus = remember { FocusRequester() }
+    val clearCompletedFocus = remember { FocusRequester() }
+    var lastFocusedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var removingKey by remember { mutableStateOf<String?>(null) }
+    var removingSubId by remember { mutableStateOf<String?>(null) }
+    var bulkRemovingKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var bulkRemovingSubIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val itemFocuses = remember { mutableMapOf<String, FocusRequester>() }
+    fun downloadItemKey(item: DownloadListItem): String = when (item) {
+        is DownloadListItem.Single -> item.download.id
+        is DownloadListItem.Group -> "group_${item.group.bvid}"
+    }
+    fun downloadFocus(key: String): FocusRequester =
+        itemFocuses.getOrPut(key) { FocusRequester() }
+    LaunchedEffect(items, removingSubId) {
+        val id = removingSubId ?: return@LaunchedEffect
+        val stillThere = items.any {
+            when (it) {
+                is DownloadListItem.Single -> it.download.id == id
+                is DownloadListItem.Group -> it.group.downloads.any { d -> d.id == id }
+            }
+        }
+        if (!stillThere) removingSubId = null
+    }
+    val filters = DownloadFilter.values()
+    val filterFocusers = remember(filters.size) { List(filters.size) { FocusRequester() } }
     val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
 
     val displayItems = remember(items, searchQuery, filter) {
         filterDownloadItems(items, searchQuery, filter)
     }
+    LaunchedEffect(items, displayItems, removingKey) {
+        val key = removingKey ?: return@LaunchedEffect
+        if (displayItems.none { downloadItemKey(it) == key }) removingKey = null
+    }
+    RegisterDuoPrimaryFocus(
+        "downloads_primary",
+        if (displayItems.isNotEmpty()) firstItemFocus else emptyActionFocus,
+    )
     val completedCount = remember(items) {
         items.sumOf { item ->
             when (item) {
@@ -194,29 +257,35 @@ fun DownloadsScreen(
             }
         }
     }
-    LaunchedEffect(
-        displayItems.size,
-        searchMode,
-        filter,
-        focusContentOnFilterShortcut,
-    ) {
-        if (!searchMode) {
-            delay(80)
-            if (!focusContentOnFilterShortcut &&
-                SystemClock.uptimeMillis() - lastFilterShortcutAt < 600L
-            ) {
-                return@LaunchedEffect
+    LaunchedEffect(items.size, displayItems.size, searchMode, filter) {
+        if (searchMode || chipOwnsFocus) return@LaunchedEffect
+        if (DuoPageFocusGate.railLocked) return@LaunchedEffect
+        val epoch = if (pendingListEpoch >= 0L) pendingListEpoch else entryEpoch
+        if (displayItems.isNotEmpty()) {
+            val savedKey = lastFocusedKey
+            val savedIndex = if (savedKey != null) {
+                displayItems.indexOfFirst { downloadItemKey(it) == savedKey }
+            } else {
+                -1
             }
-            val target = if (displayItems.isNotEmpty()) firstItemFocus else emptyActionFocus
-            runCatching { target.requestPageFocus() }
-            focusContentOnFilterShortcut = false
+            if (savedIndex >= 0) {
+                val target = if (savedIndex == 0) firstItemFocus else downloadFocus(savedKey!!)
+                scope.launch {
+                    runCatching { listState.scrollToItem(savedIndex) }
+                    requestDuoFocusWhenReady(target, epoch, maxFrames = 4)
+                }
+            } else {
+                requestDuoFocusWhenReady(firstItemFocus, epoch)
+            }
+        } else {
+            requestDuoFocusWhenReady(emptyActionFocus, epoch)
         }
+        pendingListEpoch = -1L
     }
     LaunchedEffect(searchMode) {
         if (searchMode) {
             // C: the input is not focused on entry; keep the ring on 取消.
-            delay(80)
-            runCatching { searchCancelFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(searchCancelFocus, DuoFocusController.interactionEpoch())
         } else {
             keyboard?.hide()
         }
@@ -263,6 +332,8 @@ fun DownloadsScreen(
             confirmDeleteGroup != null -> ({ closeConfirmDeleteGroup() })
             confirmClearCompleted -> ({ closeConfirmClearCompleted() })
             searchMode -> ({
+                chipOwnsFocus = false
+                pendingListEpoch = DuoFocusController.interactionEpoch()
                 searchMode = false
                 searchQuery = ""
             })
@@ -281,51 +352,59 @@ fun DownloadsScreen(
         onDispose { session?.setBackInterceptor(null) }
     }
     BackHandler(searchMode) {
+        chipOwnsFocus = false
+        pendingListEpoch = DuoFocusController.interactionEpoch()
         searchMode = false
         searchQuery = ""
     }
 
     fun exitSearch() {
+        pendingListEpoch = DuoFocusController.interactionEpoch()
+        chipOwnsFocus = false
         searchMode = false
         searchQuery = ""
     }
 
-    fun requestResume(download: DownloadInfo) {
+    fun fallbackContentFocus(): FocusRequester = filterFocusers.getOrNull(filters.indexOf(filter))
+        ?: if (displayItems.isNotEmpty()) firstItemFocus else emptyActionFocus
+
+    fun requestResume(download: DownloadInfo, opener: FocusRequester?) {
+        pendingActionFocus = opener
         if (AppSettings.wifiOnlyDownload && !AppSettings.isWifiConnected(context)) {
-            pendingActionFocus = null
             confirmResume = download
         } else {
             viewModel.resumeDownload(download)
         }
     }
 
-    fun requestResumeAll() {
+    fun requestResumeAll(opener: FocusRequester?) {
+        pendingActionFocus = opener
         if (AppSettings.wifiOnlyDownload && !AppSettings.isWifiConnected(context)) {
-            pendingActionFocus = null
             confirmResumeAll = true
         } else {
             viewModel.resumeAll()
         }
     }
 
-    val filters = DownloadFilter.values()
-    val filterFocusers = remember(filters.size) { List(filters.size) { FocusRequester() } }
-    var pendingFilterFocus by remember { mutableStateOf(false) }
     LaunchedEffect(filter, pendingFilterFocus) {
-        if (pendingFilterFocus) {
-            delay(80L)
-            val index = filters.indexOf(filter)
-            filterFocusers.getOrNull(index)?.let { runCatching { it.requestPageFocus() } }
-            pendingFilterFocus = false
+        if (!pendingFilterFocus) return@LaunchedEffect
+        val epoch = if (pendingFilterEpoch >= 0L) {
+            pendingFilterEpoch
+        } else {
+            DuoFocusController.interactionEpoch()
         }
+        val index = filters.indexOf(filter)
+        requestDuoFocusWhenReady(filterFocusers.getOrNull(index), epoch)
+        pendingFilterFocus = false
+        pendingFilterEpoch = -1L
     }
     fun cycleFilter(step: Int) {
         val index = filters.indexOf(filter)
         if (index < 0) return
+        chipOwnsFocus = true
+        pendingFilterEpoch = DuoFocusController.interactionEpoch()
+        pendingFilterFocus = true
         filter = filters[(index + step + filters.size) % filters.size]
-        pendingFilterFocus = false
-        focusContentOnFilterShortcut = true
-        lastFilterShortcutAt = SystemClock.uptimeMillis()
     }
 
     // Down from the header must enter the page content, never the app rail.
@@ -364,8 +443,8 @@ fun DownloadsScreen(
                         icon = Icons.Default.PlayArrow,
                         contentDescription = "全部继续",
                         tint = DuoPalette.Pink,
-                        onClick = { requestResumeAll() },
-                        modifier = headerDown,
+                        onClick = { requestResumeAll(resumeAllFocus) },
+                        modifier = Modifier.focusRequester(resumeAllFocus).then(headerDown),
                     )
                 }
                 if (completedCount > 0) {
@@ -374,10 +453,10 @@ fun DownloadsScreen(
                         contentDescription = "清除已完成",
                         tint = DuoPalette.Secondary,
                         onClick = {
-                            pendingActionFocus = null
+                            pendingActionFocus = clearCompletedFocus
                             confirmClearCompleted = true
                         },
-                        modifier = headerDown,
+                        modifier = Modifier.focusRequester(clearCompletedFocus).then(headerDown),
                     )
                 }
                 if (!searchMode) {
@@ -421,11 +500,19 @@ fun DownloadsScreen(
                 allCount = totalDownloadCount,
                 activeCount = totalDownloadCount - completedCount,
                 completedCount = completedCount,
-                onSelect = { filter = it },
+                onSelect = {
+                    chipOwnsFocus = true
+                    pendingFilterEpoch = DuoFocusController.interactionEpoch()
+                    pendingFilterFocus = true
+                    filter = it
+                },
             )
         }
 
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        DuoAnimatedTabContent(
+            tabKey = filter,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
             when {
                 items.isEmpty() -> {
                     DuoEmptyState(
@@ -457,6 +544,8 @@ fun DownloadsScreen(
                         },
                         onAction = {
                             if (searchQuery.isNotBlank() || filter != DownloadFilter.ALL) {
+                                chipOwnsFocus = false
+                                pendingListEpoch = DuoFocusController.interactionEpoch()
                                 searchQuery = ""
                                 filter = DownloadFilter.ALL
                             } else {
@@ -483,52 +572,75 @@ fun DownloadsScreen(
                                 }
                             },
                         ) { item ->
+                            val itemKey = downloadItemKey(item)
+                            val removing = removingKey == itemKey || itemKey in bulkRemovingKeys
+                            Column(modifier = Modifier.animateItemPlacement()) {
+                            DuoCollapsibleRow(removing = removing) {
+                            Column {
                             when (item) {
                                 is DownloadListItem.Single -> DownloadCard(
                                     download = item.download,
-                                    firstFocus = if (
+                                    removing = removing,
+                                    firstFocus = if (removing) null else if (
                                         displayItems.firstOrNull() === item
-                                    ) firstItemFocus else null,
+                                    ) firstItemFocus else downloadFocus(itemKey),
                                     onPlay = { onPlay(item.download.bvid, item.download.cid) },
                                     onDelete = { focus ->
                                         pendingActionFocus = focus
                                         confirmDelete = item.download
                                     },
                                     onPause = { viewModel.pauseDownload(item.download) },
-                                    onResume = { requestResume(item.download) },
-                                    onFocused = { onVideoFocused(downloadTopPreview(it)) },
+                                    onResume = { opener -> requestResume(item.download, opener) },
+                                    onFocused = {
+                                        lastFocusedKey = itemKey
+                                        onVideoFocused(downloadTopPreview(it))
+                                    },
                                 )
                                 is DownloadListItem.Group -> {
                                     val expanded = expandedMap[item.group.bvid] ?: false
                                     DownloadGroupHeader(
                                         group = item.group,
                                         expanded = expanded,
-                                        firstFocus = if (
+                                        removing = removing,
+                                        firstFocus = if (removing) null else if (
                                             displayItems.firstOrNull() === item
-                                        ) firstItemFocus else null,
+                                        ) firstItemFocus else downloadFocus(itemKey),
                                         onToggle = { expandedMap[item.group.bvid] = !expanded },
                                         onDelete = { focus ->
                                             pendingActionFocus = focus
                                             confirmDeleteGroup = item.group
                                         },
-                                        onFocused = { onVideoFocused(groupTopPreview(it)) },
+                                        onFocused = {
+                                            lastFocusedKey = itemKey
+                                            onVideoFocused(groupTopPreview(it))
+                                        },
                                     )
                                     if (expanded) {
                                         item.group.downloads.forEach { download ->
+                                            val subRemoving = removingSubId == download.id || download.id in bulkRemovingSubIds
+                                            DuoCollapsibleRow(removing = subRemoving) {
                                             DownloadSubRow(
                                                 download = download,
+                                                removing = subRemoving,
                                                 onPlay = { onPlay(download.bvid, download.cid) },
                                                 onDelete = { focus ->
                                                     pendingActionFocus = focus
                                                     confirmDelete = download
                                                 },
                                                 onPause = { viewModel.pauseDownload(download) },
-                                                onResume = { requestResume(download) },
-                                                onFocused = { onVideoFocused(downloadTopPreview(it)) },
+                                                onResume = { opener -> requestResume(download, opener) },
+                                                onFocused = {
+                                                    lastFocusedKey = itemKey
+                                                    onVideoFocused(downloadTopPreview(it))
+                                                },
                                             )
+                                            }
                                         }
                                     }
                                 }
+                            }
+                            }
+                            }
                             }
                         }
                         item(key = "footer") {
@@ -565,7 +677,15 @@ fun DownloadsScreen(
             danger = false,
             onConfirm = {
                 confirmResume = null
+                val opener = pendingActionFocus
+                pendingActionFocus = null
+                val epoch = DuoFocusController.interactionEpoch()
                 viewModel.resumeDownload(download)
+                scope.launch {
+                    if (!requestDuoFocusWhenReady(opener, epoch)) {
+                        requestDuoFocusWhenReady(fallbackContentFocus(), epoch)
+                    }
+                }
             },
             onCancel = {
                 closeConfirmResume()
@@ -581,7 +701,15 @@ fun DownloadsScreen(
             danger = false,
             onConfirm = {
                 confirmResumeAll = false
+                val opener = pendingActionFocus
+                pendingActionFocus = null
+                val epoch = DuoFocusController.interactionEpoch()
                 viewModel.resumeAll()
+                scope.launch {
+                    if (!requestDuoFocusWhenReady(opener, epoch)) {
+                        requestDuoFocusWhenReady(fallbackContentFocus(), epoch)
+                    }
+                }
             },
             onCancel = {
                 closeConfirmResumeAll()
@@ -598,7 +726,47 @@ fun DownloadsScreen(
             onConfirm = {
                 confirmDelete = null
                 pendingActionFocus = null
-                viewModel.deleteDownload(download)
+                val epoch = DuoFocusController.interactionEpoch()
+                val groupKey = displayItems.firstOrNull { entry ->
+                    entry is DownloadListItem.Group &&
+                        entry.group.downloads.any { it.id == download.id }
+                }?.let(::downloadItemKey)
+                chipOwnsFocus = false
+                pendingListEpoch = epoch
+                if (groupKey != null) {
+                    lastFocusedKey = groupKey
+                    val target = downloadFocus(groupKey)
+                    scope.launch { requestDuoFocusWhenReady(target, epoch, maxFrames = 4) }
+                    removingSubId = download.id
+                    DuoDeferred.runAfter(DuoMotion.COLLAPSE_MS.toLong()) {
+                        viewModel.deleteDownload(download)
+                    }
+                } else {
+                    val key = displayItems.firstOrNull {
+                        it is DownloadListItem.Single && it.download.id == download.id
+                    }?.let(::downloadItemKey)
+                    val index = if (key != null) {
+                        displayItems.indexOfFirst { downloadItemKey(it) == key }
+                    } else {
+                        -1
+                    }
+                    val nextItem = if (index >= 0) {
+                        displayItems.getOrNull(index + 1) ?: displayItems.getOrNull(index - 1)
+                    } else {
+                        null
+                    }
+                    val nextKey = nextItem?.let(::downloadItemKey)
+                    lastFocusedKey = nextKey
+                    if (nextItem != null && nextKey != null) {
+                        val target = if (displayItems.firstOrNull() === nextItem) firstItemFocus
+                        else downloadFocus(nextKey)
+                        scope.launch { requestDuoFocusWhenReady(target, epoch, maxFrames = 4) }
+                    }
+                    if (key != null) removingKey = key
+                    DuoDeferred.runAfter(DuoMotion.COLLAPSE_MS.toLong()) {
+                        viewModel.deleteDownload(download)
+                    }
+                }
             },
             onCancel = {
                 closeConfirmDelete()
@@ -615,7 +783,27 @@ fun DownloadsScreen(
             onConfirm = {
                 confirmDeleteGroup = null
                 pendingActionFocus = null
-                viewModel.deleteGroup(group)
+                val epoch = DuoFocusController.interactionEpoch()
+                val key = "group_${group.bvid}"
+                val index = displayItems.indexOfFirst { downloadItemKey(it) == key }
+                val nextItem = if (index >= 0) {
+                    displayItems.getOrNull(index + 1) ?: displayItems.getOrNull(index - 1)
+                } else {
+                    null
+                }
+                val nextKey = nextItem?.let(::downloadItemKey)
+                lastFocusedKey = nextKey
+                if (nextItem != null && nextKey != null) {
+                    val target = if (displayItems.firstOrNull() === nextItem) firstItemFocus
+                    else downloadFocus(nextKey)
+                    scope.launch { requestDuoFocusWhenReady(target, epoch, maxFrames = 4) }
+                }
+                chipOwnsFocus = false
+                pendingListEpoch = epoch
+                removingKey = key
+                DuoDeferred.runAfter(DuoMotion.COLLAPSE_MS.toLong()) {
+                    viewModel.deleteGroup(group)
+                }
             },
             onCancel = {
                 closeConfirmDeleteGroup()
@@ -632,7 +820,47 @@ fun DownloadsScreen(
             onConfirm = {
                 confirmClearCompleted = false
                 pendingActionFocus = null
-                viewModel.clearCompleted()
+                val epoch = DuoFocusController.interactionEpoch()
+                val keys = mutableSetOf<String>()
+                val subIds = mutableSetOf<String>()
+                displayItems.forEach { entry ->
+                    when (entry) {
+                        is DownloadListItem.Single -> {
+                            if (entry.download.status == DownloadInfo.STATUS_COMPLETED) {
+                                keys += downloadItemKey(entry)
+                            }
+                        }
+                        is DownloadListItem.Group -> {
+                            val completed = entry.group.downloads.filter {
+                                it.status == DownloadInfo.STATUS_COMPLETED
+                            }
+                            if (completed.isNotEmpty()) {
+                                if (completed.size == entry.group.downloads.size) {
+                                    keys += downloadItemKey(entry)
+                                } else {
+                                    completed.forEach { subIds += it.id }
+                                }
+                            }
+                        }
+                    }
+                }
+                val remaining = displayItems.firstOrNull { downloadItemKey(it) !in keys }
+                val nextKey = remaining?.let(::downloadItemKey)
+                lastFocusedKey = nextKey
+                if (remaining != null && nextKey != null) {
+                    val target = if (displayItems.firstOrNull() === remaining) firstItemFocus
+                    else downloadFocus(nextKey)
+                    scope.launch { requestDuoFocusWhenReady(target, epoch, maxFrames = 4) }
+                }
+                chipOwnsFocus = false
+                pendingListEpoch = epoch
+                bulkRemovingKeys = keys
+                bulkRemovingSubIds = subIds
+                DuoDeferred.runAfter(DuoMotion.COLLAPSE_MS.toLong()) {
+                    viewModel.clearCompleted()
+                    bulkRemovingKeys = emptySet()
+                    bulkRemovingSubIds = emptySet()
+                }
             },
             onCancel = {
                 closeConfirmClearCompleted()
@@ -651,65 +879,79 @@ private fun DownloadFilterRow(
     onSelect: (DownloadFilter) -> Unit,
     focusRequesters: List<FocusRequester> = emptyList(),
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(42.dp)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        DownloadFilter.values().forEachIndexed { index, filter ->
-            val count = when (filter) {
-                DownloadFilter.ALL -> allCount
-                DownloadFilter.ACTIVE -> activeCount
-                DownloadFilter.COMPLETED -> completedCount
-            }
-            val isSelected = filter == selected
-            Row(
+    val rects = remember { mutableStateMapOf<Int, Rect>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val filters = DownloadFilter.values()
+    val selectedIndex = filters.indexOf(selected).coerceAtLeast(0)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
+        DuoFilterRailSurface(Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier.align(Alignment.CenterStart).width(24.dp).height(34.dp),
+                contentAlignment = Alignment.Center,
+            ) { DuoFilterLeadIcon() }
+            Box(
                 modifier = Modifier
-                    .height(28.dp)
-                    .then(
-                        if (index < focusRequesters.size) {
-                            Modifier.focusRequester(focusRequesters[index])
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .duoFocusRing(RoundedCornerShape(14.dp))
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (isSelected) DuoPalette.Pink.copy(alpha = 0.16f) else DuoPalette.SurfaceHigh
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = if (isSelected) DuoPalette.Pink.copy(alpha = 0.45f) else Color.Transparent,
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                    .duoClickable { onSelect(filter) }
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(start = 24.dp)
+                    .fillMaxSize()
+                    .onGloballyPositioned { origin = it.positionInRoot() }
             ) {
-                Text(
-                    text = filter.label,
-                    color = if (isSelected) DuoPalette.Pink else DuoPalette.Secondary,
-                    fontSize = 11.sp,
-                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                DuoSlidingIndicator(
+                    bounds = rects[selectedIndex],
+                    containerOrigin = origin,
+                    color = DuoPalette.Pink.copy(alpha = 0.15f),
+                    modifier = Modifier.align(Alignment.TopStart),
+                    height = 24.dp,
+                    shape = RoundedCornerShape(50),
+                    borderColor = DuoPalette.Pink.copy(alpha = 0.28f),
+                    borderWidth = 1.dp,
                 )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    text = count.toString(),
-                    color = if (isSelected) DuoPalette.Pink.copy(alpha = 0.8f) else DuoPalette.Tertiary,
-                    fontSize = 9.sp,
-                )
+                Row(
+                    modifier = Modifier.height(34.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    filters.forEachIndexed { index, filter ->
+                        val count = when (filter) {
+                            DownloadFilter.ALL -> allCount
+                            DownloadFilter.ACTIVE -> activeCount
+                            DownloadFilter.COMPLETED -> completedCount
+                        }
+                        val isSelected = filter == selected
+                        val pressSource = remember { MutableInteractionSource() }
+                        val chipText by animateColorAsState(
+                            targetValue = if (isSelected) DuoPalette.Pink else DuoPalette.Secondary,
+                            animationSpec = tween(DuoMotion.STATE_MS),
+                            label = "downloadFilterText",
+                        )
+                        val chipCount by animateColorAsState(
+                            targetValue = if (isSelected) DuoPalette.Pink.copy(alpha = 0.8f) else DuoPalette.Tertiary,
+                            animationSpec = tween(DuoMotion.STATE_MS),
+                            label = "downloadFilterCount",
+                        )
+                        Row(
+                            modifier = Modifier
+                                .height(24.dp)
+                                .then(if (index < focusRequesters.size) Modifier.focusRequester(focusRequesters[index]) else Modifier)
+                                .onGloballyPositioned { rects[index] = it.boundsInRoot() }
+                                .duoFocusRing(RoundedCornerShape(50))
+                                .duoPressEffect(pressSource)
+                                .duoClickable(enabled = true, interactionSource = pressSource) { onSelect(filter) }
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = filter.label,
+                                color = chipText,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(text = count.toString(), color = chipCount, fontSize = 9.sp)
+                        }
+                    }
+                }
             }
-            Spacer(Modifier.width(7.dp))
         }
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = "L1/R1 切换",
-            color = DuoPalette.Tertiary,
-            fontSize = 9.sp,
-        )
     }
 }
 
@@ -717,15 +959,19 @@ private fun DownloadFilterRow(
 private fun DownloadCard(
     download: DownloadInfo,
     firstFocus: FocusRequester?,
+    removing: Boolean = false,
     onPlay: () -> Unit,
     onDelete: (FocusRequester) -> Unit,
     onPause: () -> Unit,
-    onResume: () -> Unit,
+    onResume: (FocusRequester) -> Unit,
     onFocused: (DownloadInfo) -> Unit = {},
 ) {
     var contentFocused by remember { mutableStateOf(false) }
     var actionFocused by remember { mutableStateOf(false) }
     val actionFocus = remember { FocusRequester() }
+    val contentFocus = remember { FocusRequester() }
+    val primaryActionFocus = remember { FocusRequester() }
+    val pressSource = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(10.dp)
     val active = download.status == DownloadInfo.STATUS_DOWNLOADING
     val resumable = download.status == DownloadInfo.STATUS_PAUSED ||
@@ -735,6 +981,7 @@ private fun DownloadCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(96.dp)
+            .then(if (removing) Modifier else Modifier.duoPressEffect(pressSource))
             .clip(shape)
             .background(DuoPalette.Surface)
             .border(
@@ -748,16 +995,16 @@ private fun DownloadCard(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .then(if (firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
+                .focusRequester(firstFocus ?: contentFocus)
                 .onFocusChanged {
                     contentFocused = it.isFocused
                     if (it.isFocused) onFocused(download)
                 }
-                .duoClickable {
+                .duoClickable(enabled = !removing, interactionSource = pressSource) {
                     when {
                         download.status == DownloadInfo.STATUS_COMPLETED -> onPlay()
                         active -> onPause()
-                        resumable -> onResume()
+                        resumable -> onResume(firstFocus ?: contentFocus)
                     }
                 }
                 .padding(6.dp),
@@ -808,6 +1055,7 @@ private fun DownloadCard(
             }
         }
 
+        if (!removing) {
         Column(
             modifier = Modifier.padding(end = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -819,6 +1067,7 @@ private fun DownloadCard(
                         contentDescription = "播放",
                         tint = DuoPalette.Pink,
                         onClick = onPlay,
+                        modifier = Modifier.focusRequester(primaryActionFocus),
                     )
                 }
                 active -> {
@@ -827,6 +1076,7 @@ private fun DownloadCard(
                         contentDescription = "暂停",
                         tint = DuoPalette.Secondary,
                         onClick = onPause,
+                        modifier = Modifier.focusRequester(primaryActionFocus),
                     )
                 }
                 resumable -> {
@@ -834,7 +1084,8 @@ private fun DownloadCard(
                         icon = Icons.Default.Refresh,
                         contentDescription = "继续",
                         tint = DuoPalette.Pink,
-                        onClick = onResume,
+                        onClick = { onResume(primaryActionFocus) },
+                        modifier = Modifier.focusRequester(primaryActionFocus),
                     )
                 }
             }
@@ -847,6 +1098,7 @@ private fun DownloadCard(
                 onClick = { onDelete(actionFocus) },
             )
         }
+        }
     }
 }
 
@@ -855,6 +1107,7 @@ private fun DownloadGroupHeader(
     group: DownloadGroup,
     expanded: Boolean,
     firstFocus: FocusRequester?,
+    removing: Boolean = false,
     onToggle: () -> Unit,
     onDelete: (FocusRequester) -> Unit,
     onFocused: (DownloadGroup) -> Unit = {},
@@ -862,11 +1115,13 @@ private fun DownloadGroupHeader(
     var contentFocused by remember { mutableStateOf(false) }
     var actionFocused by remember { mutableStateOf(false) }
     val actionFocus = remember { FocusRequester() }
+    val pressSource = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(88.dp)
+            .then(if (removing) Modifier else Modifier.duoPressEffect(pressSource))
             .clip(shape)
             .background(DuoPalette.Surface)
             .border(
@@ -885,7 +1140,7 @@ private fun DownloadGroupHeader(
                     contentFocused = it.isFocused
                     if (it.isFocused) onFocused(group)
                 }
-                .duoClickable(onClick = onToggle)
+                .duoClickable(enabled = !removing, interactionSource = pressSource, onClick = onToggle)
                 .padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -927,34 +1182,40 @@ private fun DownloadGroupHeader(
                 modifier = Modifier.size(18.dp),
             )
         }
-        DuoIconAction(
-            icon = Icons.Default.Delete,
-            contentDescription = "删除整组",
-            tint = if (actionFocused) DuoPalette.Error else DuoPalette.Tertiary,
-            onFocusChanged = { actionFocused = it },
-            modifier = Modifier.padding(end = 8.dp).focusRequester(actionFocus),
-            onClick = { onDelete(actionFocus) },
-        )
+        if (!removing) {
+            DuoIconAction(
+                icon = Icons.Default.Delete,
+                contentDescription = "删除整组",
+                tint = if (actionFocused) DuoPalette.Error else DuoPalette.Tertiary,
+                onFocusChanged = { actionFocused = it },
+                modifier = Modifier.padding(end = 8.dp).focusRequester(actionFocus),
+                onClick = { onDelete(actionFocus) },
+            )
+        }
     }
 }
 
 @Composable
 private fun DownloadSubRow(
     download: DownloadInfo,
+    removing: Boolean = false,
     onPlay: () -> Unit,
     onDelete: (FocusRequester) -> Unit,
     onPause: () -> Unit,
-    onResume: () -> Unit,
+    onResume: (FocusRequester) -> Unit,
     onFocused: (DownloadInfo) -> Unit = {},
 ) {
     var contentFocused by remember { mutableStateOf(false) }
     val actionFocus = remember { FocusRequester() }
+    val contentFocus = remember { FocusRequester() }
+    val pressSource = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(8.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(58.dp)
             .padding(start = 14.dp)
+            .then(if (removing) Modifier else Modifier.duoPressEffect(pressSource))
             .clip(shape)
             .background(DuoPalette.SurfaceHigh)
             .border(
@@ -968,15 +1229,16 @@ private fun DownloadSubRow(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .focusRequester(contentFocus)
                 .onFocusChanged {
                     contentFocused = it.isFocused
                     if (it.isFocused) onFocused(download)
                 }
-                .duoClickable {
+                .duoClickable(enabled = !removing, interactionSource = pressSource) {
                     when {
                         download.status == DownloadInfo.STATUS_COMPLETED -> onPlay()
                         download.status == DownloadInfo.STATUS_DOWNLOADING -> onPause()
-                        else -> onResume()
+                        else -> onResume(contentFocus)
                     }
                 }
                 .padding(horizontal = 8.dp),
@@ -1000,13 +1262,15 @@ private fun DownloadSubRow(
             }
             DownloadProgress(download, Modifier.width(70.dp))
         }
-        DuoIconAction(
-            icon = Icons.Default.Delete,
-            contentDescription = "删除分P",
-            tint = DuoPalette.Tertiary,
-            modifier = Modifier.padding(end = 8.dp).focusRequester(actionFocus),
-            onClick = { onDelete(actionFocus) },
-        )
+        if (!removing) {
+            DuoIconAction(
+                icon = Icons.Default.Delete,
+                contentDescription = "删除分P",
+                tint = DuoPalette.Tertiary,
+                modifier = Modifier.padding(end = 8.dp).focusRequester(actionFocus),
+                onClick = { onDelete(actionFocus) },
+            )
+        }
     }
 }
 
@@ -1039,7 +1303,7 @@ private fun downloadTopPreview(download: DownloadInfo): TopPreviewUi {
         eyebrow = "● 本地缓存 · $status",
         metaLine = meta,
         ownerName = "",
-        actionHint = "播放 · A 返回",
+        actionHint = "播放",
     )
 }
 
@@ -1054,7 +1318,7 @@ private fun groupTopPreview(group: DownloadGroup): TopPreviewUi {
         eyebrow = "● 本地缓存 · 分P合集",
         metaLine = "${group.downloads.size} 个分P",
         ownerName = "",
-        actionHint = "展开 / 播放 · A 返回",
+        actionHint = "展开 / 播放",
     )
 }
 

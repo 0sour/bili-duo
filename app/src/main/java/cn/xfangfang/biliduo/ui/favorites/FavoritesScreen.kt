@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package cn.xfangfang.biliduo.ui.favorites
 
 import android.widget.Toast
@@ -46,9 +48,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +88,10 @@ import cn.xfangfang.biliduo.ui.common.DuoPalette
 import cn.xfangfang.biliduo.ui.common.DuoPillButton
 import cn.xfangfang.biliduo.ui.common.DuoSearchField
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoPageFocusGate
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.duo.restoreDuoPageFocusLater
 import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
@@ -98,6 +106,10 @@ import cn.xfangfang.biliduo.util.fixPic
 import cn.xfangfang.biliduo.util.formatDuration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoCollapsibleRow
+import cn.xfangfang.biliduo.ui.duo.DuoDeferred
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
 
 @Composable
 fun FavoritesScreen(
@@ -129,6 +141,16 @@ fun FavoritesScreen(
     var confirmDeleteFolder by remember { mutableStateOf<FavFolder?>(null) }
     var confirmRemove by remember { mutableStateOf<FavResourceItem?>(null) }
     var removeActionFocus by remember { mutableStateOf<FocusRequester?>(null) }
+    var removingResourceId by remember { mutableStateOf<Long?>(null) }
+    var removingFolderId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(uiState.resources, removingResourceId) {
+        val id = removingResourceId ?: return@LaunchedEffect
+        if (uiState.resources.none { it.id == id }) removingResourceId = null
+    }
+    LaunchedEffect(uiState.folders, removingFolderId) {
+        val id = removingFolderId ?: return@LaunchedEffect
+        if (uiState.folders.none { it.id == id }) removingFolderId = null
+    }
     var createTitle by remember { mutableStateOf("") }
     var createIntro by remember { mutableStateOf("") }
     var createPrivacy by remember { mutableIntStateOf(0) }
@@ -139,8 +161,25 @@ fun FavoritesScreen(
     val displayFolders: List<FavFolder> = remember(uiState.folders, searchText, inFolder) {
         if (inFolder) emptyList() else filterFolders(uiState.folders, searchText)
     }
+    val entryEpoch = remember { DuoFocusController.interactionEpoch() }
+    var listFocusEpoch by remember { mutableLongStateOf(-1L) }
+    var lastFolderKey by rememberSaveable { mutableStateOf<Long?>(null) }
+    var lastResourceKey by rememberSaveable { mutableStateOf<Long?>(null) }
+    val folderFocuses = remember { mutableMapOf<Long, FocusRequester>() }
+    val resourceFocuses = remember { mutableMapOf<Long, FocusRequester>() }
+    fun folderFocusFor(id: Long): FocusRequester = folderFocuses.getOrPut(id) { FocusRequester() }
+    fun resourceFocusFor(id: Long): FocusRequester = resourceFocuses.getOrPut(id) { FocusRequester() }
+    RegisterDuoPrimaryFocus(
+        "favorites_primary",
+        when {
+            !loggedIn -> loginFocus
+            inFolder -> firstResourceFocus
+            else -> firstFolderFocus
+        },
+    )
 
     fun exitSearch() {
+        listFocusEpoch = DuoFocusController.interactionEpoch()
         searchMode = false
         searchText = ""
         if (inFolder) viewModel.clearFavSearch()
@@ -181,8 +220,7 @@ fun FavoritesScreen(
     LaunchedEffect(Unit) { if (loggedIn) viewModel.loadFolders() }
     LaunchedEffect(loggedIn) {
         if (!loggedIn) {
-            delay(80)
-            runCatching { loginFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(loginFocus, entryEpoch)
         }
     }
     LaunchedEffect(
@@ -230,31 +268,60 @@ fun FavoritesScreen(
             )
         }
     }
-    LaunchedEffect(inFolder, uiState.isLoadingFolders, uiState.isLoadingResources, searchMode) {
+    LaunchedEffect(inFolder, uiState.isLoadingFolders, uiState.isLoadingResources, uiState.folders.size, uiState.resources.size, searchMode) {
         if (!searchMode && !uiState.isLoadingFolders && !uiState.isLoadingResources) {
-            delay(80)
-            runCatching {
-                if (inFolder) {
-                    if (uiState.resources.isNotEmpty()) firstResourceFocus.requestPageFocus()
+            val epoch = if (listFocusEpoch >= 0L) listFocusEpoch else entryEpoch
+            if (inFolder) {
+                if (uiState.resources.isNotEmpty()) {
+                    val savedIndex = if (!DuoPageFocusGate.railLocked) {
+                        lastResourceKey?.let { key ->
+                            uiState.resources.indexOfFirst { it.id == key }
+                        } ?: -1
+                    } else {
+                        -1
+                    }
+                    if (savedIndex > 0) {
+                        val target = resourceFocusFor(lastResourceKey!!)
+                        scope.launch {
+                            runCatching { resourceListState.scrollToItem(savedIndex) }
+                            requestDuoFocusWhenReady(target, epoch, maxFrames = 4)
+                        }
+                    } else {
+                        requestDuoFocusWhenReady(firstResourceFocus, epoch)
+                    }
+                }
+            } else if (uiState.folders.isNotEmpty()) {
+                val displayFoldersNow = filterFolders(uiState.folders, searchText)
+                val savedIndex = if (!DuoPageFocusGate.railLocked) {
+                    lastFolderKey?.let { key ->
+                        displayFoldersNow.indexOfFirst { it.id == key }
+                    } ?: -1
                 } else {
-                    if (uiState.folders.isNotEmpty()) firstFolderFocus.requestPageFocus()
+                    -1
+                }
+                if (savedIndex > 0) {
+                    val target = folderFocusFor(lastFolderKey!!)
+                    scope.launch {
+                        runCatching { folderListState.scrollToItem(savedIndex) }
+                        requestDuoFocusWhenReady(target, epoch, maxFrames = 4)
+                    }
+                } else {
+                    requestDuoFocusWhenReady(firstFolderFocus, epoch)
                 }
             }
+            listFocusEpoch = -1L
         }
     }
     LaunchedEffect(uiState.showCreateFolder, uiState.showEditFolder, searchMode) {
         if (!uiState.showCreateFolder && !uiState.showEditFolder && !searchMode) {
-            delay(100)
-            runCatching {
-                if (inFolder) firstResourceFocus.requestPageFocus() else firstFolderFocus.requestPageFocus()
-            }
+            val target = if (inFolder) firstResourceFocus else firstFolderFocus
+            requestDuoFocusWhenReady(target, DuoFocusController.interactionEpoch())
         }
     }
     LaunchedEffect(searchMode) {
         if (searchMode) {
             // C: keep the ring on 取消 instead of focusing the input.
-            delay(80)
-            runCatching { searchCancelFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(searchCancelFocus, DuoFocusController.interactionEpoch())
         } else {
             keyboard?.hide()
         }
@@ -262,15 +329,21 @@ fun FavoritesScreen(
     LaunchedEffect(uiState.showCreateFolder) {
         if (uiState.showCreateFolder) {
             formError = null
-            delay(80)
-            runCatching { formTitleFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(
+                formTitleFocus,
+                DuoFocusController.interactionEpoch(),
+                allowRailLocked = true,
+            )
         }
     }
     LaunchedEffect(uiState.showEditFolder) {
         if (uiState.showEditFolder) {
             formError = null
-            delay(120)
-            runCatching { formTitleFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(
+                formTitleFocus,
+                DuoFocusController.interactionEpoch(),
+                allowRailLocked = true,
+            )
         }
     }
     LaunchedEffect(uiState.opError) {
@@ -281,6 +354,8 @@ fun FavoritesScreen(
     }
     LaunchedEffect(uiState.actionError) {
         uiState.actionError?.let {
+            removingResourceId = null
+            removingFolderId = null
             Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
             viewModel.clearActionError()
         }
@@ -336,7 +411,10 @@ fun FavoritesScreen(
     fun back() {
         when {
             searchMode -> exitSearch()
-            inFolder -> viewModel.backToFolders()
+            inFolder -> {
+                listFocusEpoch = DuoFocusController.interactionEpoch()
+                viewModel.backToFolders()
+            }
             else -> onBack()
         }
     }
@@ -420,6 +498,8 @@ fun FavoritesScreen(
                     state = uiState,
                     listState = resourceListState,
                     firstFocus = firstResourceFocus,
+                    itemFocus = ::resourceFocusFor,
+                    onResourceFocused = { lastResourceKey = it },
                     onVideoClick = onVideoClick,
                     onVideoFocused = onVideoFocused,
                     onFocusCleared = onFocusCleared,
@@ -427,6 +507,7 @@ fun FavoritesScreen(
                         removeActionFocus = focus
                         confirmRemove = item
                     },
+                    removingId = removingResourceId,
                 )
             } else {
                 FolderList(
@@ -437,13 +518,20 @@ fun FavoritesScreen(
                     covers = uiState.folderCovers,
                     listState = folderListState,
                     firstFocus = firstFolderFocus,
+                    itemFocus = ::folderFocusFor,
                     onRetry = viewModel::loadFolders,
-                    onSelect = { searchText = ""; viewModel.selectFolder(it) },
+                    onSelect = {
+                        listFocusEpoch = DuoFocusController.interactionEpoch()
+                        searchText = ""
+                        viewModel.selectFolder(it)
+                    },
                     onAction = { folder, focus ->
                         folderActionFocus = focus
                         folderAction = folder
                     },
+                    removingId = removingFolderId,
                     onFocusPreview = { folder, cover ->
+                        lastFolderKey = folder.id
                         onVideoFocused(
                             TopPreviewUi(
                                 bvid = "",
@@ -454,7 +542,7 @@ fun FavoritesScreen(
                                 description = "打开收藏夹后，可在下屏浏览其中的视频。",
                                 metaLine = "${folder.mediaCount} 个内容 · ${privacyLabel(folder.attr)}",
                                 ownerName = "",
-                                actionHint = "打开收藏夹 · A 返回",
+                                actionHint = "打开收藏夹",
                             )
                         )
                     },
@@ -540,9 +628,25 @@ fun FavoritesScreen(
             confirmText = "删除",
             danger = true,
             onConfirm = {
+                val index = displayFolders.indexOfFirst { it.id == folder.id }
+                val nextFolder = displayFolders.getOrNull(index + 1) ?: displayFolders.getOrNull(index - 1)
                 confirmDeleteFolder = null
                 folderActionFocus = null
-                viewModel.deleteFolder(folder.id)
+                lastFolderKey = nextFolder?.id
+                val epoch = DuoFocusController.interactionEpoch()
+                listFocusEpoch = epoch
+                if (nextFolder != null) {
+                    val target = if (nextFolder.id == displayFolders.firstOrNull()?.id) {
+                        firstFolderFocus
+                    } else {
+                        folderFocusFor(nextFolder.id)
+                    }
+                    scope.launch { requestDuoFocusWhenReady(target, epoch, maxFrames = 4) }
+                }
+                removingFolderId = folder.id
+                DuoDeferred.runAfter(DuoMotion.COLLAPSE_MS.toLong()) {
+                    viewModel.deleteFolder(folder.id)
+                }
             },
             onCancel = {
                 closeDeleteFolder()
@@ -558,9 +662,25 @@ fun FavoritesScreen(
             confirmText = "取消收藏",
             danger = true,
             onConfirm = {
+                val index = uiState.resources.indexOfFirst { it.id == item.id }
+                val nextItem = uiState.resources.getOrNull(index + 1) ?: uiState.resources.getOrNull(index - 1)
                 confirmRemove = null
                 removeActionFocus = null
-                viewModel.removeFavResource(item)
+                lastResourceKey = nextItem?.id
+                val epoch = DuoFocusController.interactionEpoch()
+                listFocusEpoch = epoch
+                if (nextItem != null) {
+                    val target = if (nextItem.id == uiState.resources.firstOrNull()?.id) {
+                        firstResourceFocus
+                    } else {
+                        resourceFocusFor(nextItem.id)
+                    }
+                    scope.launch { requestDuoFocusWhenReady(target, epoch, maxFrames = 4) }
+                }
+                removingResourceId = item.id
+                DuoDeferred.runAfter(DuoMotion.COLLAPSE_MS.toLong()) {
+                    viewModel.removeFavResource(item)
+                }
             },
             onCancel = {
                 closeRemove()
@@ -579,9 +699,11 @@ private fun FolderList(
     covers: Map<Long, String>,
     listState: androidx.compose.foundation.lazy.LazyListState,
     firstFocus: FocusRequester,
+    itemFocus: (Long) -> FocusRequester = { FocusRequester() },
     onRetry: () -> Unit,
     onSelect: (FavFolder) -> Unit,
     onAction: (FavFolder, FocusRequester) -> Unit,
+    removingId: Long? = null,
     onFocusPreview: (FavFolder, String?) -> Unit = { _, _ -> },
 ) {
     when {
@@ -605,14 +727,21 @@ private fun FolderList(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             items(folders, key = { it.id }) { folder ->
+                val removing = removingId == folder.id
+                Box(modifier = Modifier.animateItemPlacement()) {
+                DuoCollapsibleRow(removing = removing) {
                 FolderRow(
                     folder = folder,
                     cover = covers[folder.id] ?: folder.cover,
-                    firstFocus = if (folder.id == folders.first().id) firstFocus else null,
+                    removing = removing,
+                    firstFocus = if (removing) null else if (folder.id == folders.first().id) firstFocus
+                    else itemFocus(folder.id),
                     onClick = { onSelect(folder) },
                     onAction = { focus -> onAction(folder, focus) },
                     onFocused = { onFocusPreview(folder, covers[folder.id] ?: folder.cover) },
                 )
+                }
+                }
             }
         }
     }
@@ -623,6 +752,7 @@ private fun FolderRow(
     folder: FavFolder,
     cover: String?,
     firstFocus: FocusRequester?,
+    removing: Boolean = false,
     onClick: () -> Unit,
     onAction: (FocusRequester) -> Unit,
     onFocused: () -> Unit = {},
@@ -630,6 +760,7 @@ private fun FolderRow(
     var contentFocused by remember { mutableStateOf(false) }
     var actionFocused by remember { mutableStateOf(false) }
     val actionFocus = remember { FocusRequester() }
+    val pressSource = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
@@ -653,7 +784,12 @@ private fun FolderRow(
                     contentFocused = it.isFocused
                     if (it.isFocused) onFocused()
                 }
-                .duoClickable(onClick = onClick)
+                .then(
+                    if (removing) Modifier
+                    else Modifier
+                        .duoPressEffect(pressSource)
+                        .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+                )
                 .padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -701,14 +837,16 @@ private fun FolderRow(
                 }
             }
         }
-        DuoIconAction(
-            icon = Icons.Outlined.MoreHoriz,
-            contentDescription = "收藏夹操作",
-            tint = if (actionFocused) DuoPalette.Pink else DuoPalette.Secondary,
-            onFocusChanged = { actionFocused = it },
-            modifier = Modifier.padding(end = 8.dp).focusRequester(actionFocus),
-            onClick = { onAction(actionFocus) },
-        )
+        if (!removing) {
+            DuoIconAction(
+                icon = Icons.Outlined.MoreHoriz,
+                contentDescription = "收藏夹操作",
+                tint = if (actionFocused) DuoPalette.Pink else DuoPalette.Secondary,
+                onFocusChanged = { actionFocused = it },
+                modifier = Modifier.padding(end = 8.dp).focusRequester(actionFocus),
+                onClick = { onAction(actionFocus) },
+            )
+        }
     }
 }
 
@@ -717,10 +855,13 @@ private fun ResourceList(
     state: FavoritesUiState,
     listState: androidx.compose.foundation.lazy.LazyListState,
     firstFocus: FocusRequester,
+    itemFocus: (Long) -> FocusRequester = { FocusRequester() },
+    onResourceFocused: (Long) -> Unit = {},
     onVideoClick: (String) -> Unit,
     onVideoFocused: (TopPreviewUi) -> Unit,
     onFocusCleared: () -> Unit,
     onRemove: (FavResourceItem, FocusRequester) -> Unit,
+    removingId: Long? = null,
 ) {
     when {
         state.isLoadingResources && state.resources.isEmpty() -> Box(
@@ -744,15 +885,27 @@ private fun ResourceList(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             items(state.resources, key = { it.id }) { item ->
+                val removing = removingId == item.id
+                Box(modifier = Modifier.animateItemPlacement()) {
+                DuoCollapsibleRow(removing = removing) {
                 ResourceRow(
                     item = item,
-                    firstFocus = if (item.id == state.resources.first().id) firstFocus else null,
+                    firstFocus = if (removing) null else if (item.id == state.resources.first().id) firstFocus
+                    else itemFocus(item.id),
+                    removing = removing,
                     onFocusChanged = { focused ->
-                        if (focused) onVideoFocused(item.toTopPreview()) else onFocusCleared()
+                        if (focused) {
+                            onResourceFocused(item.id)
+                            onVideoFocused(item.toTopPreview())
+                        } else {
+                            onFocusCleared()
+                        }
                     },
                     onClick = { onVideoClick(item.bvid) },
                     onRemove = { focus -> onRemove(item, focus) },
                 )
+                }
+                }
             }
             item(key = "footer") {
                 Box(
@@ -786,6 +939,7 @@ private fun ResourceList(
 private fun ResourceRow(
     item: FavResourceItem,
     firstFocus: FocusRequester?,
+    removing: Boolean = false,
     onFocusChanged: (Boolean) -> Unit,
     onClick: () -> Unit,
     onRemove: (FocusRequester) -> Unit,
@@ -793,6 +947,7 @@ private fun ResourceRow(
     var contentFocused by remember { mutableStateOf(false) }
     var actionFocused by remember { mutableStateOf(false) }
     val actionFocus = remember { FocusRequester() }
+    val pressSource = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
@@ -816,7 +971,12 @@ private fun ResourceRow(
                     contentFocused = it.isFocused
                     onFocusChanged(it.isFocused)
                 }
-                .duoClickable(onClick = onClick)
+                .then(
+                    if (removing) Modifier
+                    else Modifier
+                        .duoPressEffect(pressSource)
+                        .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+                )
                 .padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -868,14 +1028,16 @@ private fun ResourceRow(
                 )
             }
         }
-        DuoIconAction(
-            icon = Icons.Outlined.DeleteOutline,
-            contentDescription = "取消收藏",
-            tint = if (actionFocused) DuoPalette.Error else DuoPalette.Tertiary,
-            onFocusChanged = { actionFocused = it },
-            modifier = Modifier.padding(end = 8.dp).focusRequester(actionFocus),
-            onClick = { onRemove(actionFocus) },
-        )
+        if (!removing) {
+            DuoIconAction(
+                icon = Icons.Outlined.DeleteOutline,
+                contentDescription = "取消收藏",
+                tint = if (actionFocused) DuoPalette.Error else DuoPalette.Tertiary,
+                onFocusChanged = { actionFocused = it },
+                modifier = Modifier.padding(end = 8.dp).focusRequester(actionFocus),
+                onClick = { onRemove(actionFocus) },
+            )
+        }
     }
 }
 

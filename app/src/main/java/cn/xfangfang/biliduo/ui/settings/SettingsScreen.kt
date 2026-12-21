@@ -2,6 +2,9 @@
 
 package cn.xfangfang.biliduo.ui.settings
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import android.content.ActivityNotFoundException
 import android.app.ActivityManager
 import android.content.Intent
@@ -52,6 +55,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +80,7 @@ import cn.xfangfang.biliduo.BuildConfig
 import cn.xfangfang.biliduo.data.download.DownloadLocation
 import cn.xfangfang.biliduo.data.download.DownloadManager
 import cn.xfangfang.biliduo.data.local.AppSettings
+import cn.xfangfang.biliduo.data.local.GamepadLabels
 import cn.xfangfang.biliduo.data.local.GamepadStyle
 import cn.xfangfang.biliduo.data.local.GamepadStyleStore
 import cn.xfangfang.biliduo.data.local.SearchHistoryManager
@@ -106,6 +111,13 @@ import cn.xfangfang.biliduo.ui.common.rememberDuoChoiceController
 import cn.xfangfang.biliduo.ui.common.DuoPageHeader
 import cn.xfangfang.biliduo.ui.common.DuoPalette
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabContent
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabColumn
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.duo.restoreDuoPageFocusLater
 import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoTabCycling
@@ -124,6 +136,14 @@ import cn.xfangfang.biliduo.ui.player.PlayerViewModel
 import coil.imageLoader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableStateMapOf
+import cn.xfangfang.biliduo.ui.duo.DuoSlidingIndicator
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 
 private data class SettingsCategory(
     val label: String,
@@ -197,12 +217,19 @@ fun SettingsScreen(
     var storageTick by remember { mutableIntStateOf(0) }
     val clearRowFocus = remember { FocusRequester() }
     val clearAllFocus = remember { FocusRequester() }
+    val clearSearchFocus = remember { FocusRequester() }
+    val clearCacheFocus = remember { FocusRequester() }
     val firstRowFocus = remember { FocusRequester() }
     val danmakuLiveTabFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
     val choiceController = rememberDuoChoiceController()
     val categoryFocus = remember { List(settingsCategories.size) { FocusRequester() } }
     val scrollState = rememberScrollState()
+
+    RegisterDuoPrimaryFocus(
+        "settings_primary",
+        if (category == 4 && danmakuSection == 1) danmakuLiveTabFocus else firstRowFocus,
+    )
 
     val playerUiFlow = playerViewModel?.uiState
     val playerUi: PlayerUiState? = if (playerUiFlow != null) {
@@ -290,8 +317,7 @@ fun SettingsScreen(
     // Entering the page lands on the first row. Category changes caused by
     // moving focus in the category rail must not steal focus back to content.
     LaunchedEffect(Unit) {
-        delay(120)
-        runCatching { firstRowFocus.requestPageFocus() }
+        requestDuoFocusWhenReady(firstRowFocus, DuoFocusController.interactionEpoch())
     }
     LaunchedEffect(category) {
         // A long category can leave the next one scrolled halfway down.
@@ -300,15 +326,13 @@ fun SettingsScreen(
     fun selectCategory(index: Int, focusContent: Boolean) {
         category = index
         if (focusContent) {
-            scope.launch {
-                delay(120)
-                val target = if (index == 4 && danmakuSection == 1) {
-                    danmakuLiveTabFocus
-                } else {
-                    firstRowFocus
-                }
-                runCatching { target.requestPageFocus() }
+            val epoch = DuoFocusController.interactionEpoch()
+            val target = if (index == 4 && danmakuSection == 1) {
+                danmakuLiveTabFocus
+            } else {
+                firstRowFocus
             }
+            scope.launch { requestDuoFocusWhenReady(target, epoch) }
         }
     }
     // The bottom row also scrolls to the end so its focus ring is not clipped
@@ -320,7 +344,7 @@ fun SettingsScreen(
                 scope.launch {
                     // Bring-into-view runs after the focus event and would
                     // cancel an immediate scroll; let it settle first.
-                    delay(80L)
+                    withFrameNanos { }
                     scrollState.animateScrollTo(scrollState.maxValue)
                 }
             }
@@ -337,12 +361,12 @@ fun SettingsScreen(
 
     fun closeClearSearchHistory() {
         confirmClearSearchHistory = false
-        restoreDuoPageFocusLater(clearRowFocus, scope)
+        restoreDuoPageFocusLater(clearSearchFocus, scope)
     }
 
     fun closeClearImageCache() {
         confirmClearImageCache = false
-        restoreDuoPageFocusLater(clearRowFocus, scope)
+        restoreDuoPageFocusLater(clearCacheFocus, scope)
     }
 
     LaunchedEffect(
@@ -403,10 +427,8 @@ fun SettingsScreen(
                         val next = (danmakuSection - 1 + 2) % 2
                         danmakuSection = next
                         val target = if (next == 0) firstRowFocus else danmakuLiveTabFocus
-                        scope.launch {
-                            delay(40)
-                            runCatching { target.requestFocus() }
-                        }
+                        val epoch = DuoFocusController.interactionEpoch()
+                        scope.launch { requestDuoFocusWhenReady(target, epoch) }
                     } else {
                         selectCategory(
                             (category - 1 + settingsCategories.size) % settingsCategories.size,
@@ -419,10 +441,8 @@ fun SettingsScreen(
                         val next = (danmakuSection + 1) % 2
                         danmakuSection = next
                         val target = if (next == 0) firstRowFocus else danmakuLiveTabFocus
-                        scope.launch {
-                            delay(40)
-                            runCatching { target.requestFocus() }
-                        }
+                        val epoch = DuoFocusController.interactionEpoch()
+                        scope.launch { requestDuoFocusWhenReady(target, epoch) }
                     } else {
                         selectCategory(
                             (category + 1) % settingsCategories.size,
@@ -478,10 +498,10 @@ fun SettingsScreen(
                                 if (category == 4 && danmakuTabFocused) {
                                     false
                                 } else {
-                                    scope.launch {
-                                        delay(40)
-                                        runCatching { categoryFocus[category].requestPageFocus() }
-                                    }
+                                    DuoFocusController.requestIfUninterrupted(
+                                        categoryFocus[category],
+                                        DuoFocusController.interactionEpoch(),
+                                    )
                                     true
                                 }
                             }
@@ -493,6 +513,7 @@ fun SettingsScreen(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                DuoAnimatedTabColumn(tabKey = category) {
                 when (category) {
                     0 -> PlaySettings(
                         preference = videoPreference,
@@ -574,6 +595,8 @@ fun SettingsScreen(
                         bottomModifier = bottomEdgeModifier,
                         clearFocus = clearRowFocus,
                         clearAllFocus = clearAllFocus,
+                        clearSearchFocus = clearSearchFocus,
+                        clearCacheFocus = clearCacheFocus,
                         onClearCompleted = {
                             confirmClearDownloads = true
                         },
@@ -599,6 +622,7 @@ fun SettingsScreen(
                         onOpenUpdate = onOpenUpdate,
                     )
                 }
+                }
                 // Extra tail lets the last row scroll clear of the viewport
                 // edge so its focus ring is never clipped.
                 Spacer(Modifier.height(12.dp))
@@ -616,10 +640,8 @@ fun SettingsScreen(
                 confirmClearDownloads = false
                 downloadManager.clearCompleted()
                 storageTick++
-                scope.launch {
-                    delay(120)
-                    runCatching { firstRowFocus.requestPageFocus() }
-                }
+                val epoch = DuoFocusController.interactionEpoch()
+                scope.launch { requestDuoFocusWhenReady(firstRowFocus, epoch) }
             },
             onCancel = {
                 closeClearDownloads()
@@ -637,10 +659,8 @@ fun SettingsScreen(
                 confirmClearAllDownloads = false
                 downloadManager.clearAll()
                 storageTick++
-                scope.launch {
-                    delay(120)
-                    runCatching { firstRowFocus.requestPageFocus() }
-                }
+                val epoch = DuoFocusController.interactionEpoch()
+                scope.launch { requestDuoFocusWhenReady(firstRowFocus, epoch) }
             },
             onCancel = {
                 closeClearAllDownloads()
@@ -661,10 +681,9 @@ fun SettingsScreen(
                 ).clear()
                 storageTick++
                 Toast.makeText(context, "搜索历史已清除", Toast.LENGTH_SHORT).show()
-                scope.launch {
-                    delay(120)
-                    runCatching { clearRowFocus.requestPageFocus() }
-                }
+                val epoch = DuoFocusController.interactionEpoch()
+                // The cleared row becomes disabled; move to the next action.
+                scope.launch { requestDuoFocusWhenReady(clearCacheFocus, epoch) }
             },
             onCancel = {
                 closeClearSearchHistory()
@@ -685,10 +704,8 @@ fun SettingsScreen(
                     context.imageLoader.diskCache?.clear()
                 }
                 Toast.makeText(context, "图片缓存已清除", Toast.LENGTH_SHORT).show()
-                scope.launch {
-                    delay(120)
-                    runCatching { clearRowFocus.requestPageFocus() }
-                }
+                val epoch = DuoFocusController.interactionEpoch()
+                scope.launch { requestDuoFocusWhenReady(clearCacheFocus, epoch) }
             },
             onCancel = {
                 closeClearImageCache()
@@ -720,6 +737,22 @@ private fun CategoryRail(
         settingsCategories.forEachIndexed { index, item ->
             val active = index == selected
             var focused by remember { mutableStateOf(false) }
+            val pressSource = remember { MutableInteractionSource() }
+            val rowBg by animateColorAsState(
+                targetValue = if (active) DuoPalette.Pink.copy(alpha = 0.12f) else Color.Transparent,
+                animationSpec = tween(DuoMotion.STATE_MS),
+                label = "settingsCategoryBg",
+            )
+            val rowContent by animateColorAsState(
+                targetValue = if (active || focused) DuoPalette.Pink else DuoPalette.Text,
+                animationSpec = tween(DuoMotion.STATE_MS),
+                label = "settingsCategoryText",
+            )
+            val iconColor by animateColorAsState(
+                targetValue = if (active || focused) DuoPalette.Pink else DuoPalette.Secondary,
+                animationSpec = tween(DuoMotion.STATE_MS),
+                label = "settingsCategoryIcon",
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -732,8 +765,9 @@ private fun CategoryRail(
                         if (index == settingsCategories.lastIndex) down = FocusRequester.Cancel
                     }
                     .duoFocusRing(RoundedCornerShape(8.dp))
+                    .duoPressEffect(pressSource)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (active) DuoPalette.Pink.copy(alpha = 0.12f) else Color.Transparent)
+                    .background(rowBg)
                     .onFocusChanged {
                         focused = it.isFocused
                         // Moving through the rail previews each category
@@ -753,20 +787,20 @@ private fun CategoryRail(
                             false
                         }
                     }
-                    .duoClickable { onEnter(index) }
+                    .duoClickable(enabled = true, interactionSource = pressSource) { onEnter(index) }
                     .padding(horizontal = 10.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     imageVector = item.icon,
                     contentDescription = null,
-                    tint = if (active || focused) DuoPalette.Pink else DuoPalette.Secondary,
+                    tint = iconColor,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = item.label,
-                    color = if (active || focused) DuoPalette.Pink else DuoPalette.Text,
+                    color = rowContent,
                     fontSize = 12.sp,
                     fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
                 )
@@ -989,8 +1023,14 @@ private fun GamepadSettings(
         modifier = settingsTopEdge(backFocus),
     )
     Text(
-        text = "请与 RP Duo 系统设置里的「手柄风格」保持一致。按钮位置固定：" +
-            "底部确认、右侧返回、左侧刷新；字母随所选风格变化。切换后立即生效，无需重启。",
+        text = "Xbox / Retro 用于 RP Duo 内置手柄，请与系统设置「手柄风格」保持一致；" +
+            "提示固定按实体印字显示：${GamepadLabels.CONFIRM} 确认 / " +
+            "${GamepadLabels.BACK} 返回 / ${GamepadLabels.ACTION} 刷新 / " +
+            "${GamepadLabels.UNBOUND} 未绑定。\n" +
+            "DS 用于外接索尼 DualSense / DS4：${GamepadLabels.DS_CONFIRM} 确认 / " +
+            "${GamepadLabels.DS_BACK} 返回 / ${GamepadLabels.DS_ACTION} 刷新 / " +
+            "${GamepadLabels.DS_UNBOUND} 未绑定。索尼与外接 Xbox 设备会自动跳过 Retro 键码交换。" +
+            "切换后立即生效，无需重启。",
         color = DuoPalette.Tertiary,
         fontSize = 10.sp,
         lineHeight = 14.sp,
@@ -1171,8 +1211,11 @@ private fun DanmakuSettings(
     val liveSize = ui?.liveDanmakuTextSize ?: 16f
     val liveArea = ui?.liveDanmakuArea ?: 1f
 
+    val tabRects = remember { mutableStateMapOf<Int, Rect>() }
+    var tabOrigin by remember { mutableStateOf(Offset.Zero) }
+    Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp).onGloballyPositioned { tabOrigin = it.positionInRoot() }) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         DanmakuSectionTab(
@@ -1184,7 +1227,7 @@ private fun DanmakuSettings(
                 up = backFocus
                 right = liveTabFocus
                 left = leftFocus
-            }.then(tabFocus),
+            }.then(tabFocus).onGloballyPositioned { tabRects[0] = it.boundsInRoot() },
             onClick = {
                 onSectionChange(0)
                 runCatching { firstFocus.requestFocus() }
@@ -1199,12 +1242,22 @@ private fun DanmakuSettings(
                 up = backFocus
                 right = FocusRequester.Cancel
                 left = firstFocus
-            }.then(tabFocus),
+            }.then(tabFocus).onGloballyPositioned { tabRects[1] = it.boundsInRoot() },
             onClick = {
                 onSectionChange(1)
                 runCatching { liveTabFocus.requestFocus() }
             },
         )
+    }
+    DuoSlidingIndicator(
+        bounds = tabRects[section],
+        containerOrigin = tabOrigin,
+        color = DuoPalette.Pink,
+        modifier = Modifier.align(Alignment.TopStart),
+        height = 2.dp,
+        horizontalInset = 10.dp,
+        bottomInset = 5.dp,
+    )
     }
     Spacer(Modifier.height(8.dp))
 
@@ -1460,14 +1513,7 @@ private fun DanmakuSectionTab(
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
         )
-        Spacer(Modifier.height(4.dp))
-        Box(
-            Modifier
-                .width(22.dp)
-                .height(2.dp)
-                .clip(RoundedCornerShape(1.dp))
-                .background(if (selected) DuoPalette.Pink else Color.Transparent)
-        )
+        Spacer(Modifier.height(6.dp))
     }
 }
 
@@ -1484,6 +1530,8 @@ private fun StorageSettings(
     bottomModifier: Modifier,
     clearFocus: FocusRequester,
     clearAllFocus: FocusRequester,
+    clearSearchFocus: FocusRequester,
+    clearCacheFocus: FocusRequester,
     onClearCompleted: () -> Unit,
     onClearAll: () -> Unit,
     onClearSearchHistory: () -> Unit,
@@ -1533,12 +1581,14 @@ private fun StorageSettings(
         title = "清除搜索历史",
         subtitle = if (searchHistoryCount > 0) "$searchHistoryCount 条本地记录" else "暂无搜索历史",
         enabled = searchHistoryCount > 0,
+        focusRequester = clearSearchFocus,
         onClick = onClearSearchHistory,
     )
     SettingsActionRow(
         title = "清除图片缓存",
         subtitle = "封面和头像的磁盘/内存缓存",
         modifier = bottomModifier,
+        focusRequester = clearCacheFocus,
         onClick = onClearImageCache,
     )
 }
@@ -1665,16 +1715,23 @@ private fun SettingsSwitchRow(
     onToggle: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val pressSource = remember { MutableInteractionSource() }
+    val rowBg by animateColorAsState(
+        targetValue = if (focused) DuoPalette.SurfaceHigh else DuoPalette.Surface,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "settingsSwitchBg",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(52.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .duoFocusRing(RoundedCornerShape(8.dp))
+            .duoPressEffect(pressSource)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (focused) DuoPalette.SurfaceHigh else DuoPalette.Surface)
+            .background(rowBg)
             .onFocusChanged { focused = it.isFocused }
-            .duoClickable(onClick = onToggle)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onToggle)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1707,6 +1764,12 @@ private fun SettingsValueRow(
     val localRowFocus = remember { FocusRequester() }
     val rowFocus = focusRequester ?: localRowFocus
     val choiceController = LocalDuoChoiceController.current
+    val pressSource = remember { MutableInteractionSource() }
+    val rowBg by animateColorAsState(
+        targetValue = if (focused) DuoPalette.SurfaceHigh else DuoPalette.Surface,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "settingsValueBg",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1719,10 +1782,11 @@ private fun SettingsValueRow(
                 }
             )
             .duoFocusRing(RoundedCornerShape(8.dp))
+            .duoPressEffect(pressSource)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (focused) DuoPalette.SurfaceHigh else DuoPalette.Surface)
+            .background(rowBg)
             .onFocusChanged { focused = it.isFocused }
-            .duoClickable {
+            .duoClickable(enabled = true, interactionSource = pressSource) {
                 if (options != null && onSelect != null && choiceController != null) {
                     choiceController.show(
                         DuoChoiceRequest(
@@ -1763,6 +1827,11 @@ private fun SettingsInfoRow(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val rowBg by animateColorAsState(
+        targetValue = if (focused) DuoPalette.SurfaceHigh else DuoPalette.Surface,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "settingsInfoBg",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1770,7 +1839,7 @@ private fun SettingsInfoRow(
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .duoFocusRing(RoundedCornerShape(8.dp))
             .clip(RoundedCornerShape(8.dp))
-            .background(if (focused) DuoPalette.SurfaceHigh else DuoPalette.Surface)
+            .background(rowBg)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .padding(horizontal = 10.dp),
@@ -1800,16 +1869,23 @@ private fun SettingsActionRow(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val pressSource = remember { MutableInteractionSource() }
+    val rowBg by animateColorAsState(
+        targetValue = if (focused) DuoPalette.SurfaceHigh else DuoPalette.Surface,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "settingsActionBg",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(52.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .duoFocusRing(RoundedCornerShape(8.dp))
+            .duoPressEffect(pressSource, enabled)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (focused) DuoPalette.SurfaceHigh else DuoPalette.Surface)
+            .background(rowBg)
             .onFocusChanged { focused = it.isFocused }
-            .duoClickable(enabled = enabled, onClick = onClick)
+            .duoClickable(enabled = enabled, interactionSource = pressSource, onClick = onClick)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

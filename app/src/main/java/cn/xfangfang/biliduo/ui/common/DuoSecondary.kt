@@ -1,4 +1,8 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package cn.xfangfang.biliduo.ui.common
+
+import androidx.compose.ui.graphics.graphicsLayer
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,6 +69,11 @@ import cn.xfangfang.biliduo.duo.DuoSessionViewModel
 import cn.xfangfang.biliduo.duo.DuoImeState
 import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.rememberDuoEnterProgress
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.duo.duoTextFieldNavigation
 import cn.xfangfang.biliduo.ui.duo.showDuoIme
 import cn.xfangfang.biliduo.ui.theme.DuoTheme
@@ -136,13 +145,15 @@ fun DuoIconAction(
     enabled: Boolean = true,
     onFocusChanged: (Boolean) -> Unit = {},
 ) {
+    val pressSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .size(40.dp)
             .duoFocusRing(RoundedCornerShape(8.dp))
+            .duoPressEffect(pressSource, enabled)
             .clip(RoundedCornerShape(8.dp))
             .onFocusChanged { onFocusChanged(it.isFocused) }
-            .duoClickable(enabled = enabled, onClick = onClick),
+            .duoClickable(enabled = enabled, interactionSource = pressSource, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -178,7 +189,7 @@ fun DuoSearchField(
         if (editing) {
             DuoImeState.onShown()
             val generation = DuoImeState.generation
-            delay(16L)
+            androidx.compose.runtime.withFrameNanos { }
             runCatching { focusRequester.requestFocus() }
             showDuoIme(keyboard, generation, initialDelayMs = 44L)
         }
@@ -272,12 +283,14 @@ fun DuoSearchField(
                         inner()
                     }
                     if (value.isNotEmpty() && editing) {
+                        val clearPress = remember { MutableInteractionSource() }
                         Box(
                             modifier = Modifier
                                 .size(30.dp)
                                 .duoFocusRing(CircleShape)
+                                .duoPressEffect(clearPress)
                                 .clip(CircleShape)
-                                .duoClickable(onClick = onClear),
+                                .duoClickable(enabled = true, interactionSource = clearPress, onClick = onClear),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -320,8 +333,14 @@ fun DuoEmptyState(
     upFocus: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
+    val enterProgress = rememberDuoEnterProgress(DuoMotion.STATE_MS)
     Column(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = enterProgress
+                translationY = (1f - enterProgress) * 8.dp.toPx()
+            },
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -355,6 +374,7 @@ fun DuoPillButton(
     enabled: Boolean = true,
     focusRequester: FocusRequester? = null,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .height(34.dp)
@@ -362,9 +382,10 @@ fun DuoPillButton(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
             )
             .duoFocusRing(RoundedCornerShape(8.dp))
+            .duoPressEffect(pressSource, enabled)
             .clip(RoundedCornerShape(8.dp))
             .background(if (primary) DuoPalette.Pink else DuoPalette.SurfaceHigh)
-            .duoClickable(enabled = enabled, onClick = onClick)
+            .duoClickable(enabled = enabled, interactionSource = pressSource, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -396,45 +417,60 @@ fun DuoConfirmOverlay(
     onCancel: () -> Unit,
     session: DuoSessionViewModel? = null,
 ) {
-    var confirmSelected by remember { mutableStateOf(!danger) }
-    val focusRequester = remember { FocusRequester() }
+    val cancelFocus = remember { FocusRequester() }
+    val confirmFocus = remember { FocusRequester() }
+    // Dangerous confirmations start on "取消"; neutral ones start on the action.
+    val initialFocus = if (danger) cancelFocus else confirmFocus
+    var ghostEmitted by remember { mutableStateOf(false) }
+    fun emitGhost() {
+        if (ghostEmitted) return
+        ghostEmitted = true
+        DuoConfirmGhostState.show(
+            DuoConfirmGhostData(
+                title = title,
+                message = message,
+                confirmText = confirmText,
+                danger = danger,
+            )
+        )
+    }
+    val handleCancel: () -> Unit = {
+        emitGhost()
+        onCancel()
+    }
+    val handleConfirm: () -> Unit = {
+        emitGhost()
+        onConfirm()
+    }
 
     LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+        DuoConfirmGhostState.clear()
+        requestDuoFocusWhenReady(
+            initialFocus,
+            DuoFocusController.interactionEpoch(),
+            allowRailLocked = true,
+            maxFrames = 4,
+        )
     }
     DisposableEffect(session) {
         session?.setBackInterceptor {
-            onCancel()
+            handleCancel()
             true
         }
         onDispose { session?.setBackInterceptor(null) }
     }
 
+    val enterProgress = rememberDuoEnterProgress()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(DuoPalette.Scrim)
-            .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                when (event.key) {
-                    Key.DirectionLeft -> {
-                        confirmSelected = false
-                        true
-                    }
-                    Key.DirectionRight -> {
-                        confirmSelected = true
-                        true
-                    }
-                    Key.DirectionUp, Key.DirectionDown -> true
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                        if (confirmSelected) onConfirm() else onCancel()
-                        true
-                    }
-                    else -> false
-                }
-            }
-            .focusRequester(focusRequester)
-            .focusable(),
+            .background(DuoPalette.Scrim.copy(alpha = 0.62f * enterProgress))
+            // Vertical keys stay inside the two-button dialog; Left/Right are
+            // handled by Compose focus navigation between the real buttons.
+            .onPreviewKeyEvent { event ->
+                event.type == KeyEventType.KeyDown &&
+                    (event.key == Key.DirectionUp || event.key == Key.DirectionDown)
+            },
     ) {
         Box(
             modifier = Modifier
@@ -442,13 +478,18 @@ fun DuoConfirmOverlay(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onCancel,
+                    onClick = handleCancel,
                 ),
         )
         Column(
             modifier = Modifier
                 .width(340.dp)
                 .align(Alignment.Center)
+                .graphicsLayer {
+                    alpha = enterProgress
+                    scaleX = 0.96f + 0.04f * enterProgress
+                    scaleY = 0.96f + 0.04f * enterProgress
+                }
                 .clip(RoundedCornerShape(16.dp))
                 .background(DuoPalette.SurfaceHigh)
                 .border(1.dp, DuoPalette.Outline, RoundedCornerShape(16.dp))
@@ -469,19 +510,33 @@ fun DuoConfirmOverlay(
             Text(text = message, color = DuoPalette.Secondary, fontSize = 12.sp)
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ConfirmButton(
+                ConfirmActionButton(
                     text = "取消",
-                    selected = !confirmSelected,
                     danger = false,
-                    modifier = Modifier.weight(1f),
-                    onClick = onCancel,
+                    focusRequester = cancelFocus,
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusProperties {
+                            left = FocusRequester.Cancel
+                            right = confirmFocus
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                        },
+                    onClick = handleCancel,
                 )
-                ConfirmButton(
+                ConfirmActionButton(
                     text = confirmText,
-                    selected = confirmSelected,
                     danger = danger,
-                    modifier = Modifier.weight(1f),
-                    onClick = onConfirm,
+                    focusRequester = confirmFocus,
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusProperties {
+                            left = cancelFocus
+                            right = FocusRequester.Cancel
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                        },
+                    onClick = handleConfirm,
                 )
             }
         }
@@ -489,34 +544,30 @@ fun DuoConfirmOverlay(
 }
 
 @Composable
-private fun ConfirmButton(
+private fun ConfirmActionButton(
     text: String,
-    selected: Boolean,
     danger: Boolean,
+    focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val background = when {
-        danger && selected -> DuoPalette.Error.copy(alpha = 0.18f)
-        danger -> DuoPalette.Error.copy(alpha = 0.10f)
-        selected -> DuoPalette.Surface
-        else -> DuoPalette.Surface.copy(alpha = 0.55f)
-    }
+    val pressSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .height(40.dp)
+            .focusRequester(focusRequester)
+            .duoFocusRing(RoundedCornerShape(8.dp))
+            .duoPressEffect(pressSource)
             .clip(RoundedCornerShape(8.dp))
-            .background(background)
+            .background(
+                if (danger) DuoPalette.Error.copy(alpha = 0.14f) else DuoPalette.Surface
+            )
             .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = when {
-                    selected && danger -> DuoPalette.Error
-                    selected -> DuoPalette.Text
-                    else -> DuoPalette.Outline
-                },
+                width = 1.dp,
+                color = if (danger) DuoPalette.Error.copy(alpha = 0.45f) else DuoPalette.Outline,
                 shape = RoundedCornerShape(8.dp),
             )
-            .duoClickable(onClick = onClick),
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+            .height(40.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

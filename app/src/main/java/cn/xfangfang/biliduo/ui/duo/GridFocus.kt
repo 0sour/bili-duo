@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
@@ -14,7 +15,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -75,8 +75,10 @@ class GridFocusNavigator(
         if (visible && runCatching { requester.requestFocus() }.isSuccess) return
         scope.launch {
             runCatching { state.scrollToItem(index) }
-            delay(64L)
-            runCatching { requester.requestFocus() }
+            repeat(4) {
+                if (runCatching { requester.requestFocus() }.isSuccess) return@launch
+                withFrameNanos { }
+            }
         }
     }
 
@@ -123,11 +125,11 @@ class GridFocusNavigator(
                 runCatching { state.scrollToItem(target) }
             }
             // The target row is composed during the scroll. Try immediately,
-            // with a couple of 16ms retries for the frame that composes it;
-            // a fixed delay here made the ring pause after the page stopped.
+            // then retry per frame for the frame that composes it; a fixed
+            // delay here made the ring pause after the page stopped.
             repeat(4) {
                 if (runCatching { requester.requestFocus() }.isSuccess) return@launch
-                delay(16L)
+                withFrameNanos { }
             }
         }
     }

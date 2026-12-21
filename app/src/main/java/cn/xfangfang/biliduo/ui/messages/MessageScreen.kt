@@ -2,6 +2,10 @@
 
 package cn.xfangfang.biliduo.ui.messages
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,8 +34,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,10 +66,27 @@ import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
 import cn.xfangfang.biliduo.ui.duo.duoTabCycling
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabContent
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabColumn
+import cn.xfangfang.biliduo.ui.duo.DuoPageFocusGate
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.top.TopAmbientUi
 import cn.xfangfang.biliduo.ui.top.TopGlyph
 import cn.xfangfang.biliduo.util.fixPic
 import kotlinx.coroutines.delay
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableStateMapOf
+import cn.xfangfang.biliduo.ui.duo.DuoSlidingIndicator
+import cn.xfangfang.biliduo.ui.duo.DuoFilterRailSurface
+import cn.xfangfang.biliduo.ui.duo.DuoFilterLeadIcon
 
 private val messageTabs = listOf(
     MessageFeedKind.REPLY to "回复我的",
@@ -90,6 +113,15 @@ fun MessageScreen(
     val footerFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
     var contentFocusWanted by remember { mutableStateOf(true) }
+    var contentFocusEpoch by remember { mutableLongStateOf(-1L) }
+    val entryEpoch = remember { DuoFocusController.interactionEpoch() }
+    var lastFocusedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val itemFocuses = remember { mutableMapOf<String, FocusRequester>() }
+    fun messageRowKey(row: MessageRowUi): String = "${ui.tab.name}:${row.key}"
+    RegisterDuoPrimaryFocus(
+        "message_primary",
+        if (ui.rows.isNotEmpty()) firstRowFocus else retryFocus,
+    )
 
     LaunchedEffect(loggedIn) {
         if (loggedIn) {
@@ -108,20 +140,38 @@ fun MessageScreen(
         )
     }
     LaunchedEffect(loggedIn, ui.isLoading, ui.rows.size, ui.error) {
+        if (DuoPageFocusGate.railLocked) {
+            contentFocusWanted = false
+            return@LaunchedEffect
+        }
+        val epoch = if (contentFocusEpoch >= 0L) contentFocusEpoch else entryEpoch
         if (!loggedIn) {
-            delay(80)
-            runCatching { retryFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(retryFocus, epoch)
             return@LaunchedEffect
         }
         if (ui.isLoading) return@LaunchedEffect
-        delay(80)
         if (ui.rows.isNotEmpty()) {
             if (contentFocusWanted) {
                 contentFocusWanted = false
-                runCatching { firstRowFocus.requestPageFocus() }
+                contentFocusEpoch = -1L
+                val savedKey = lastFocusedKey
+                val savedIndex = if (savedKey != null && !DuoPageFocusGate.railLocked) {
+                    ui.rows.indexOfFirst { messageRowKey(it) == savedKey }
+                } else {
+                    -1
+                }
+                if (savedIndex >= 0) {
+                    val target = if (savedIndex == 0) firstRowFocus
+                    else itemFocuses.getOrPut(savedKey!!) { FocusRequester() }
+                    androidx.compose.runtime.withFrameNanos { }
+                    runCatching { listState.scrollToItem(savedIndex) }
+                    requestDuoFocusWhenReady(target, epoch, maxFrames = 4)
+                } else {
+                    requestDuoFocusWhenReady(firstRowFocus, epoch)
+                }
             }
         } else {
-            runCatching { retryFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(retryFocus, epoch)
         }
     }
     LaunchedEffect(ui.rows.size) {
@@ -149,6 +199,7 @@ fun MessageScreen(
         val index = messageTabs.indexOfFirst { it.first == ui.tab }.coerceAtLeast(0)
         val next = messageTabs[(index + delta + messageTabs.size) % messageTabs.size].first
         if (next == ui.tab) return
+        contentFocusEpoch = DuoFocusController.interactionEpoch()
         contentFocusWanted = true
         viewModel.selectTab(next)
     }
@@ -194,12 +245,16 @@ fun MessageScreen(
                     // Direct activation keeps the ring on the chip; only the
                     // L1/R1 shortcut moves into the list.
                     contentFocusWanted = false
+                    contentFocusEpoch = -1L
                     viewModel.selectTab(tab)
                 }
             },
         )
 
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        DuoAnimatedTabContent(
+            tabKey = ui.tab,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
             when {
                 !loggedIn -> {
                     DuoEmptyState(
@@ -253,13 +308,17 @@ fun MessageScreen(
                             items = ui.rows,
                             key = { index, row -> "${row.key}_$index" },
                         ) { index, row ->
+                            val rowKey = messageRowKey(row)
                             MessageRow(
                                 row = row,
                                 modifier = if (index == 0) {
                                     Modifier.focusRequester(firstRowFocus)
                                 } else {
-                                    Modifier
+                                    Modifier.focusRequester(
+                                        itemFocuses.getOrPut(rowKey) { FocusRequester() }
+                                    )
                                 },
+                                onFocused = { lastFocusedKey = rowKey },
                                 onClick = { openRow(row) },
                             )
                         }
@@ -287,60 +346,69 @@ private fun MessageTabRow(
     contentFocus: FocusRequester,
     onSelect: (MessageFeedKind) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
+    val rects = remember { mutableStateMapOf<Int, Rect>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val selectedIndex = messageTabs.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    Box(
+        Modifier
             .fillMaxWidth()
             .height(44.dp)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .onGloballyPositioned { origin = it.positionInRoot() }
     ) {
-        messageTabs.forEachIndexed { index, (kind, label) ->
-            val isSelected = kind == selected
-            Row(
-                modifier = Modifier
-                    .height(28.dp)
-                    .focusRequester(focusRequesters[index])
-                    .focusProperties { down = contentFocus }
-                    .duoFocusRing(RoundedCornerShape(14.dp))
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (isSelected) {
-                            DuoPalette.Pink.copy(alpha = 0.16f)
-                        } else {
-                            DuoPalette.SurfaceHigh
-                        }
-                    )
-                    .duoClickable { onSelect(kind) }
-                    .padding(horizontal = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = label,
-                    color = if (isSelected) DuoPalette.Pink else DuoPalette.Secondary,
-                    fontSize = 11.sp,
-                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            messageTabs.forEachIndexed { index, (kind, label) ->
+                val isSelected = kind == selected
+                val pressSource = remember { MutableInteractionSource() }
+                val tabText by animateColorAsState(
+                    targetValue = if (isSelected) DuoPalette.Pink else DuoPalette.Secondary,
+                    animationSpec = tween(DuoMotion.STATE_MS),
+                    label = "messageTabText",
                 )
-                val unread = unreadByKind[kind] ?: 0
-                if (unread > 0) {
-                    Spacer(Modifier.width(5.dp))
+                Row(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .focusRequester(focusRequesters[index])
+                        .focusProperties { down = contentFocus }
+                        .onGloballyPositioned { rects[index] = it.boundsInRoot() }
+                        .duoFocusRing(RoundedCornerShape(6.dp))
+                        .duoPressEffect(pressSource)
+                        .duoClickable(enabled = true, interactionSource = pressSource) { onSelect(kind) }
+                        .padding(horizontal = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = if (unread > 99) "99+" else "$unread",
-                        color = if (isSelected) {
-                            DuoPalette.Pink.copy(alpha = 0.8f)
-                        } else {
-                            DuoPalette.Tertiary
-                        },
-                        fontSize = 9.sp,
+                        text = label,
+                        color = tabText,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     )
+                    val unread = unreadByKind[kind] ?: 0
+                    if (unread > 0) {
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (unread > 99) "99+" else "$unread",
+                            color = if (isSelected) DuoPalette.Pink.copy(alpha = 0.78f) else DuoPalette.Tertiary,
+                            fontSize = 9.sp,
+                        )
+                    }
                 }
+                Spacer(Modifier.width(20.dp))
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.weight(1f))
+            Text(text = "L1/R1 切换", color = DuoPalette.Tertiary, fontSize = 9.sp)
         }
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = "L1/R1 切换",
-            color = DuoPalette.Tertiary,
-            fontSize = 9.sp,
+        DuoSlidingIndicator(
+            bounds = rects[selectedIndex],
+            containerOrigin = origin,
+            color = DuoPalette.Pink,
+            modifier = Modifier.align(Alignment.TopStart),
+            height = 2.dp,
+            bottomInset = 0.dp,
         )
     }
 }
@@ -349,15 +417,21 @@ private fun MessageTabRow(
 private fun MessageRow(
     row: MessageRowUi,
     modifier: Modifier = Modifier,
+    onFocused: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val pressSource = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .onFocusChanged { focused = it.hasFocus }
-            .duoClickable(onClick = onClick)
+            .onFocusChanged {
+                focused = it.hasFocus
+                if (it.isFocused) onFocused()
+            }
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             // Inside the focus target: the ring needs 7dp of breathing room
             // or Lazy bring-into-view clips its top/bottom edge.
             .padding(vertical = 7.dp)

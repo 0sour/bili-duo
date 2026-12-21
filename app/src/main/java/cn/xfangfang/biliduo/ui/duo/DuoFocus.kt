@@ -2,10 +2,13 @@ package cn.xfangfang.biliduo.ui.duo
 
 
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -156,9 +159,14 @@ fun Modifier.duoFocusRing(
     // indicator flashing to the wrong place.
     val progress = remember { Animatable(0f) }
     val themeColors = DuoTheme.colors
-    LaunchedEffect(enabled, isFocused) {
+    val reduceMotion = rememberDuoReduceMotion()
+    LaunchedEffect(enabled, isFocused, reduceMotion) {
         if (enabled && isFocused) {
-            progress.animateTo(1f, tween(durationMillis = 120))
+            if (reduceMotion) {
+                progress.snapTo(1f)
+            } else {
+                progress.animateTo(1f, tween(durationMillis = DuoMotion.FOCUS_MS))
+            }
         } else {
             progress.snapTo(0f)
         }
@@ -236,17 +244,44 @@ fun Modifier.duoClickable(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    duoClickable(enabled, interactionSource, onClick)
+}
+
+/**
+ * Same as [duoClickable] while letting the caller observe press state (for
+ * [duoPressEffect]) through a shared [MutableInteractionSource].
+ */
+fun Modifier.duoClickable(
+    enabled: Boolean,
+    interactionSource: MutableInteractionSource,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val requester = remember { FocusRequester() }
     this
         .onKeyEvent { event ->
             if (enabled && event.type == KeyEventType.KeyDown && isActivationKey(event.key)) {
+                DuoFocusController.notifyUserInteraction()
                 onClick()
                 true
             } else {
                 false
             }
         }
+        .focusRequester(requester)
         .focusable(enabled)
-        .clickable(enabled = enabled, onClick = onClick)
+        .clickable(
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
+            enabled = enabled,
+        ) {
+            // Touch and gamepad share one focus model: clicking a focusable
+            // control moves the ring there before running its action. Pure
+            // scrolling never reaches onClick, so it leaves focus untouched.
+            runCatching { requester.requestFocus() }
+            DuoFocusController.notifyUserInteraction()
+            onClick()
+        }
 }
 
 @Stable
@@ -303,7 +338,7 @@ fun DuoTextFieldGate(
         if (state.editing && enabled) {
             DuoImeState.onShown()
             val generation = DuoImeState.generation
-            delay(16L)
+            withFrameNanos { }
             runCatching { focusRequester.requestFocus() }
             showDuoIme(keyboard, generation, initialDelayMs = 44L)
         }
@@ -541,12 +576,17 @@ fun DuoModeBar(
         !playerActive -> "${gamepadStyle.confirmLabel} 确认"
         else -> "${gamepadStyle.confirmLabel} 确认"
     }
-    val dotColor = when {
+    val dotColorTarget = when {
         !enabled || !gamepadConnected -> Muted
         overlay != null -> Color(0xFFFFC65C)
         !playerActive -> Color(0xFF6FB7FF)
         else -> Accent
     }
+    val dotColor by animateColorAsState(
+        targetValue = dotColorTarget,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "modeBarDot",
+    )
     val contextHint = when {
         !enabled || !gamepadConnected -> null
         // The modal itself already prints its own B/A and direction hints;
@@ -573,12 +613,12 @@ fun DuoModeBar(
         )
         Spacer(Modifier.width(8.dp))
         if (contextHint != null) {
-            Text(
+            GamepadHintText(
                 text = contextHint,
+                style = gamepadStyle,
                 color = Muted,
                 fontSize = 9.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                keycapSize = 15.dp,
                 modifier = Modifier.weight(1f),
             )
         } else {
@@ -586,11 +626,23 @@ fun DuoModeBar(
         }
         if (middle != null) {
             Spacer(Modifier.width(10.dp))
-            Text(text = middle, color = Muted, fontSize = 10.sp, maxLines = 1)
+            GamepadHintText(
+                text = middle,
+                style = gamepadStyle,
+                color = Muted,
+                fontSize = 10.sp,
+                keycapSize = 16.dp,
+            )
         }
         if (right != null) {
             Spacer(Modifier.width(12.dp))
-            Text(text = right, color = Muted, fontSize = 10.sp, maxLines = 1)
+            GamepadHintText(
+                text = right,
+                style = gamepadStyle,
+                color = Muted,
+                fontSize = 10.sp,
+                keycapSize = 16.dp,
+            )
         }
     }
 }

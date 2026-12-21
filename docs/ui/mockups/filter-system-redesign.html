@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>二级筛选统一重设计 · Bili-Duo</title>
+<style>
+:root{
+  --bg:#0b0b0e; --surface:#141418; --surface2:#1c1c22; --surface3:#26262e; --surface4:#32323c;
+  --outline:#2e2e38; --text:#f5f5f7; --text2:#a9a9b4; --text3:#73737f;
+  --pink:#fb7299; --pink-ink:#ff8fb0; --blue:#38bdf8; --green:#34d399;
+  --dur-fast:120ms; --dur-state:160ms; --dur-page:180ms; --ease:cubic-bezier(.4,0,.2,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:#060608;color:var(--text);font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body{padding:26px 24px 46px}
+.page{max-width:1460px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:24px;align-items:start}
+@media(max-width:1180px){.page{grid-template-columns:1fr}}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;color:#ff9dbb;background:rgba(251,114,153,.1);border:1px solid rgba(251,114,153,.28);border-radius:999px;padding:3px 10px;margin-bottom:9px}
+h1{font-size:20px;font-weight:650;letter-spacing:-.01em;margin:0 0 5px}
+.lead{font-size:12.5px;line-height:1.68;color:var(--text2);max-width:780px;margin:0 0 16px}
+.demo-nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.demo-nav button{appearance:none;border:1px solid #282832;background:#15151b;color:#bdbdc8;font:inherit;font-size:11px;padding:7px 11px;border-radius:8px;cursor:pointer;transition:all var(--dur-fast) var(--ease)}
+.demo-nav button:hover{border-color:#3a3a48;color:#fff}
+.demo-nav button.active{border-color:rgba(251,114,153,.5);background:rgba(251,114,153,.1);color:var(--pink-ink);font-weight:600}
+.device-wrap{background:#111114;border:1px solid #24242c;border-radius:22px;padding:13px 14px 14px;box-shadow:0 24px 60px rgba(0,0,0,.42)}
+.device-top{display:flex;align-items:center;justify-content:space-between;padding:0 3px 9px;color:var(--text3);font-size:10px}
+.device-top .dots{display:flex;gap:5px}.device-top .dots i{width:6px;height:6px;border-radius:50%;background:#2c2c35;display:block}
+.screen{position:relative;width:100%;aspect-ratio:640/480;border-radius:12px;overflow:hidden;background:var(--bg);border:1px solid #23232b}
+.screen.light{--bg:#f8f8fa;--surface:#ffffff;--surface2:#f1f1f4;--surface3:#e7e7ec;--surface4:#d9d9e1;--outline:#d7d7df;--text:#1b1b22;--text2:#5b5b69;--text3:#8a8a97;--pink-ink:#b02a5b}
+.rail{position:absolute;left:0;top:0;bottom:0;width:64px;background:var(--bg);display:flex;flex-direction:column;align-items:center;padding:10px 0 8px;gap:6px;border-right:1px solid color-mix(in srgb,var(--outline) 45%,transparent)}
+.logo{width:40px;height:30px;border-radius:8px;background:#0d0d10;border:1px solid #26262e;display:grid;place-items:center;margin-bottom:6px}
+.rail-item{width:48px;height:48px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--text2);font-size:10px;position:relative}
+.rail-item svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.rail-item.active{color:var(--pink-ink);background:rgba(251,114,153,.11)}
+.rail-item.active::after{content:"";position:absolute;left:-8px;top:12px;bottom:12px;width:2px;border-radius:2px;background:var(--pink)}
+.main{position:absolute;left:64px;top:0;right:0;bottom:0;display:flex;flex-direction:column;overflow:hidden}
+.page-head{flex:none;height:48px;display:flex;align-items:center;gap:8px;padding:0 14px}
+.page-title{font-size:16px;font-weight:650;letter-spacing:-.01em}
+.head-icon{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--text2);margin-left:auto}
+.head-icon svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+/* primary underline tabs */
+.tabs-wrap{position:relative;height:38px;flex:none;display:flex;align-items:center;padding:0 12px;border-bottom:1px solid color-mix(in srgb,var(--outline) 45%,transparent)}
+.tabs{display:flex;align-items:center;gap:20px;height:38px;position:relative;overflow:hidden;flex:1}
+.tab{appearance:none;border:0;background:none;font:inherit;font-size:13.5px;font-weight:500;color:var(--text2);padding:5px 1px;position:relative;cursor:pointer;white-space:nowrap;border-radius:5px;transition:color var(--dur-state) var(--ease)}
+.tab:hover{color:var(--text)}.tab.active{color:var(--pink-ink);font-weight:650}
+.tab:focus-visible{outline:2px solid var(--pink);outline-offset:3px}
+.tab .count{font-size:9px;color:var(--text3);margin-left:3px;font-weight:500}
+.tab-underline{position:absolute;left:0;bottom:2px;height:2px;border-radius:2px;background:var(--pink);transition:left var(--dur-page) var(--ease),width var(--dur-page) var(--ease);pointer-events:none}
+.tabs-tip{margin-left:auto;font-size:9px;color:var(--text3);white-space:nowrap}
+/* shared secondary capsule rail */
+.rail-zone{flex:none;padding:8px 12px 2px}
+.filter-rail{display:flex;align-items:center;gap:4px;height:34px;background:var(--surface);border:1px solid color-mix(in srgb,var(--outline) 70%,transparent);border-radius:12px;padding:4px;position:relative;overflow:hidden}
+.rail-lead{width:22px;height:22px;flex:none;display:grid;place-items:center;color:var(--text3);border-right:1px solid color-mix(in srgb,var(--outline) 70%,transparent);margin-right:1px}
+.rail-lead svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round}
+.rail-track{display:flex;align-items:center;gap:3px;position:relative;flex:1;min-width:0;overflow:hidden;height:24px}
+.rail-track.scroll{overflow:visible}
+.rail-pill{position:absolute;top:0;height:24px;border-radius:999px;background:rgba(251,114,153,.15);border:1px solid rgba(251,114,153,.28);pointer-events:none;z-index:0;transition:left var(--dur-page) var(--ease),width var(--dur-page) var(--ease);opacity:0}
+.rail-pill.ready{opacity:1}
+.rail-chip{appearance:none;border:0;background:transparent;font:inherit;font-size:12px;font-weight:500;color:var(--text2);padding:0 10px;height:24px;border-radius:999px;white-space:nowrap;cursor:pointer;position:relative;z-index:1;display:inline-flex;align-items:center;gap:4px;transition:color var(--dur-state) var(--ease)}
+.rail-chip:hover{color:var(--text)}
+.rail-chip.active{color:var(--pink-ink);font-weight:650}
+.rail-chip:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+.rail-chip .num{font-size:9px;font-weight:500;color:var(--text3)}
+.rail-chip.active .num{color:rgba(255,143,176,.75)}
+.rail-avatar{width:18px;height:18px;border-radius:50%;flex:none;display:block;background:linear-gradient(135deg,#5a6cff,#9f7aea)}
+.rail-avatar.b{background:linear-gradient(135deg,#fb7299,#ffb199)}
+.rail-avatar.c{background:linear-gradient(135deg,#2dd4bf,#0ea5e9)}
+.rail-avatar.d{background:linear-gradient(135deg,#f59e0b,#fde68a)}
+.rail-hint{font-size:9px;color:var(--text3);padding:4px 13px 0;display:flex;justify-content:space-between;align-items:center}
+.rail-hint .path{color:var(--text3)}
+/* content */
+.content{flex:1;min-height:0;overflow:hidden;padding:8px 12px 28px;transition:opacity var(--dur-state) var(--ease),transform var(--dur-state) var(--ease)}
+.content.swap{opacity:0;transform:translateY(8px)}
+/* dynamic list */
+.dyn-card{border-radius:10px;border:1px solid color-mix(in srgb,var(--outline) 55%,transparent);background:var(--surface);padding:10px 11px;margin-bottom:8px}
+.dyn-head{display:flex;align-items:center;gap:7px;margin-bottom:7px}
+.dyn-av{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#5a6cff,#9f7aea)}
+.dyn-name{font-size:12px;font-weight:600}
+.dyn-time{font-size:9.5px;color:var(--text3);margin-left:auto}
+.dyn-text{font-size:11.5px;line-height:1.55;color:var(--text);margin:0 0 8px}
+.dyn-imgs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.dyn-imgs i{display:block;aspect-ratio:1.2;border-radius:6px}
+.dyn-stat{display:flex;gap:16px;margin-top:8px;font-size:9.5px;color:var(--text3)}
+.dyn-stat b{color:var(--text2);font-weight:500;margin-left:3px}
+/* ranking list */
+.rank-row{display:flex;align-items:center;gap:9px;padding:7px 4px;border-bottom:1px solid color-mix(in srgb,var(--outline) 35%,transparent)}
+.rank-no{width:20px;font-size:13px;font-weight:700;color:var(--text3);font-style:italic}
+.rank-no.top{color:var(--pink-ink)}
+.rank-thumb{width:82px;height:46px;border-radius:6px;flex:none}
+.rank-title{font-size:11.5px;line-height:1.4;font-weight:550;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rank-meta{font-size:9.5px;color:var(--text3);margin-top:3px}
+/* download cards */
+.dl-card{display:flex;gap:9px;border-radius:10px;background:var(--surface);border:1px solid color-mix(in srgb,var(--outline) 55%,transparent);padding:8px;margin-bottom:7px;align-items:center}
+.dl-cover{width:92px;height:52px;border-radius:6px;flex:none}
+.dl-title{font-size:11.5px;font-weight:550;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dl-meta{font-size:9.5px;color:var(--text3);margin-top:3px}
+.dl-progress{height:3px;border-radius:2px;background:var(--surface4);margin-top:6px;overflow:hidden}
+.dl-progress i{display:block;height:100%;border-radius:2px;background:var(--pink)}
+/* search list */
+.s-row{display:flex;gap:9px;padding:8px 2px;border-bottom:1px solid color-mix(in srgb,var(--outline) 35%,transparent)}
+.s-cover{width:112px;height:63px;border-radius:6px;flex:none}
+.s-title{font-size:11.5px;line-height:1.4;font-weight:550}
+.s-meta{font-size:9.5px;color:var(--text3);margin-top:4px}
+.s-desc{font-size:10px;color:var(--text2);margin-top:4px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pgc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 8px}
+.pgc-card .p-cover{aspect-ratio:3/4;border-radius:7px}
+.pgc-card .p-title{font-size:10.5px;line-height:1.35;margin-top:5px;font-weight:550;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pgc-card .p-sub{font-size:9px;color:var(--text3);margin-top:2px}
+/* messages */
+.msg-row{display:flex;gap:8px;align-items:flex-start;padding:8px 4px;border-bottom:1px solid color-mix(in srgb,var(--outline) 35%,transparent)}
+.msg-av{width:32px;height:32px;border-radius:50%;flex:none}
+.msg-name{font-size:11.5px;font-weight:600}
+.msg-text{font-size:10.5px;color:var(--text2);line-height:1.45;margin-top:2px}
+.msg-time{font-size:9px;color:var(--text3);margin-left:auto;white-space:nowrap}
+.modebar{position:absolute;left:64px;right:0;bottom:0;height:28px;background:var(--bg);border-top:1px solid color-mix(in srgb,var(--outline) 55%,transparent);display:flex;align-items:center;padding:0 10px;gap:6px;font-size:10.5px;color:var(--text2);z-index:4}
+.modebar .state{display:flex;align-items:center;gap:5px}.modebar .dot{width:5px;height:5px;border-radius:50%;background:var(--pink);display:inline-block}
+.modebar .hint{color:var(--text3);margin-left:4px}
+.modebar .keys{margin-left:auto;display:flex;align-items:center;gap:5px;color:var(--text3)}
+.keycap{min-width:18px;height:18px;padding:0 5px;border-radius:5px;border:1px solid color-mix(in srgb,var(--text2) 70%,transparent);display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:650;color:var(--text2)}
+/* notes */
+.notes{display:flex;flex-direction:column;gap:13px}
+.panel{background:#111115;border:1px solid #23232c;border-radius:14px;padding:15px 15px 14px}
+.panel h2{font-size:12px;margin:0 0 8px;font-weight:650}
+.panel p{font-size:11px;line-height:1.7;color:var(--text2);margin:0 0 7px}
+.panel ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px}
+.panel li{font-size:10.8px;line-height:1.6;color:var(--text2);padding-left:14px;position:relative}
+.panel li::before{content:"";position:absolute;left:2px;top:6px;width:5px;height:5px;border-radius:50%;background:var(--pink);opacity:.75}
+.panel li b{color:var(--text);font-weight:600}
+.map{display:flex;flex-direction:column;gap:6px}
+.map-row{display:grid;grid-template-columns:76px 1fr;gap:8px;align-items:center;font-size:10px;line-height:1.5}
+.map-page{color:var(--text2);font-weight:600}
+.map-desc{color:var(--text3)}
+.map-desc b{color:var(--text2);font-weight:500}
+.spec-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.spec{border:1px solid #24242d;border-radius:9px;padding:7px 8px;background:#0e0e12}
+.spec b{display:block;font-size:9.8px;color:var(--text);margin-bottom:2px}
+.spec span{font-size:9px;color:var(--text2);line-height:1.5}
+.legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:9px;font-size:10px;color:var(--text3)}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.theme-toggle{appearance:none;border:1px solid #2c2c36;background:#17171d;color:#cfcfd8;font:inherit;font-size:10.5px;padding:5px 9px;border-radius:7px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="page">
+  <section>
+    <div class="badge">DESIGN SYSTEM · 二级筛选统一</div>
+    <h1>二级筛选统一：柔和胶囊轨道 + 滑动选中底</h1>
+    <p class="lead">一级标签用「文字 + 滑动下划线」；二级筛选统一收进 34dp 高的圆角轨道，24dp 高的胶囊在其中滑动选中。所有筛选切换都带同样的 160ms 淡入 + 8dp 上移，不再有「瞬间换列表」的页面。</p>
+    <div class="demo-nav" id="demoNav">
+      <button type="button" class="active" data-page="dynamic">动态</button>
+      <button type="button" data-page="ranking">首页 · 排行</button>
+      <button type="button" data-page="downloads">下载</button>
+      <button type="button" data-page="search">搜索</button>
+      <button type="button" data-page="pgc">PGC 索引</button>
+      <button type="button" data-page="messages">消息</button>
+    </div>
+    <div class="device-wrap">
+      <div class="device-top">
+        <div class="dots"><i></i><i></i><i></i></div>
+        <span>下屏 · 640 × 480dp 缩放预览 · 切换页面 / 点击筛选项</span>
+        <button class="theme-toggle" id="themeBtn" type="button">切换亮色</button>
+      </div>
+      <div class="screen" id="screen">
+        <aside class="rail">
+          <div class="logo">
+            <svg width="26" height="20" viewBox="0 0 26 20" aria-hidden="true"><rect x="1" y="1" width="24" height="10" rx="2" fill="none" stroke="#f5f5f7" stroke-width="1.6"/><rect x="3" y="13.5" width="20" height="5.5" rx="1.5" fill="none" stroke="#f5f5f7" stroke-width="1.6"/><path d="M11.2 3.6l4.6 2.4-4.6 2.4z" fill="#fb7299"/></svg>
+          </div>
+          <div class="rail-item" data-rail="home"><svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>首页</div>
+          <div class="rail-item active" id="railDynamic"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 9h8M8 13h5"/></svg>动态</div>
+          <div class="rail-item"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg>搜索</div>
+          <div class="rail-item"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-4 3.4-6 7-6s6.2 2 7 6"/></svg>个人</div>
+          <div style="flex:1"></div>
+          <div class="rail-item" style="height:36px"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg>亮色</div>
+        </aside>
+        <div class="main">
+          <div class="page-head" id="pageHead"></div>
+          <div class="body" id="body"></div>
+        </div>
+        <div class="modebar">
+          <span class="state"><i class="dot"></i>浏览</span>
+          <span class="hint" id="modeHint">L1/R1 切一级 · L2/R2 切筛选</span>
+          <span class="keys"><span class="keycap">B</span><span>进入</span><span class="keycap">A</span><span>返回</span></span>
+        </div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i style="background:#fb7299"></i>一级：文字标签 + 滑动下划线</span>
+      <span><i style="background:rgba(251,114,153,.45)"></i>二级：轨道内胶囊 + 滑动底</span>
+      <span><i style="background:#3a3a48"></i>计数：弱化在胶囊右侧，不改变高度</span>
+    </div>
+  </section>
+
+  <aside class="notes">
+    <div class="panel">
+      <h2>统一规则：三级视觉层级</h2>
+      <ul>
+        <li><b>一级标签</b>：页面主分类（动态 全部/视频/图文、搜索 6 类、PGC 番剧/影视、UP 视频/合集、消息 回复/@/赞）。13.5sp 文字 + 2dp 滑动下划线，不用胶囊背景。</li>
+        <li><b>二级筛选</b>：同一页面内的筛选条件（UP 主、排行分区、下载状态、搜索排序、PGC 筛选/排序、子分区）。全部装进 34dp 圆角轨道，24dp 胶囊，选中浅粉底 + 细边 + 粉色字。</li>
+        <li><b>三级内容</b>：卡片、列表、网格；切换筛选后 160ms 淡入 + 8dp 上移；保留旧列表数据到新数据返回，但容器本身重新淡入，不闪白。</li>
+        <li><b>不混用形态</b>：一级绝不做胶囊；二级绝不做下划线；操作按钮（刷新/更多）留在轨道外右侧。</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h2>各页面替换对照</h2>
+      <div class="map">
+        <div class="map-row"><span class="map-page">动态</span><span class="map-desc">全部/视频/图文 → <b>一级下划线</b>；UP 主头像 → <b>二级轨道内头像胶囊（全部 UP + 头像+昵称）</b></span></div>
+        <div class="map-row"><span class="map-page">首页排行</span><span class="map-desc">分区 chips → <b>二级轨道（全站/动画/音乐/游戏/知识/生活/影视）</b></span></div>
+        <div class="map-row"><span class="map-page">下载</span><span class="map-desc">全部/进行中/已完成 + 数量 → <b>二级轨道</b></span></div>
+        <div class="map-row"><span class="map-page">搜索</span><span class="map-desc">视频/用户/专栏/直播/番剧/影视 → <b>一级下划线</b>；综合排序等 → <b>二级轨道</b></span></div>
+        <div class="map-row"><span class="map-page">PGC 索引</span><span class="map-desc">番剧/影视类型 → <b>一级下划线</b>；筛选/排序 → <b>二级轨道</b></span></div>
+        <div class="map-row"><span class="map-page">消息</span><span class="map-desc">回复/@/赞 → <b>一级下划线（未读数作为右侧小计数）</b></span></div>
+        <div class="map-row"><span class="map-page">直播</span><span class="map-desc">推荐/网游/… → <b>一级下划线</b>；子分区 → <b>二级轨道</b>（上一稿已确认）</span></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>动效与实现规格</h2>
+      <div class="spec-grid">
+        <div class="spec"><b>一级下划线</b><span>位置/宽度 180ms<br>FastOutSlowIn</span></div>
+        <div class="spec"><b>二级选中胶囊</b><span>左/宽 180ms + 文字 160ms<br>轨道不滚动时滑动</span></div>
+        <div class="spec"><b>内容切换</b><span>新内容 160ms 淡入 + 8dp 上移<br>旧内容立即卸载</span></div>
+        <div class="spec"><b>焦点与按键</b><span>L1/R1 一级；L2/R2 二级<br>点击/触摸后焦点留在选中项</span></div>
+      </div>
+      <p style="margin-top:9px;font-size:10px;color:var(--text3);line-height:1.65">轨道横向滚动时（如 PGC 筛选、UP 主），滑动胶囊以可见 item 的根坐标定位并在切换时滚动到可见；不可见或动画关闭时直接切换。</p>
+    </div>
+    <div class="panel">
+      <h2>组件形态（可直接复用）</h2>
+      <ul>
+        <li><b>DuoUnderlineTabs</b>：一级标签 + 滑动下划线；支持计数，点击留焦点。</li>
+        <li><b>DuoFilterRail</b>：二级轨道；可选前置筛选图标与竖分隔、前置头像、计数；内部胶囊滑动底。</li>
+        <li><b>DuoAnimatedTabContent</b>：内容 160ms 淡入 + 8dp 上移，只用新内容，不残留旧焦点节点。</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+<script>
+(function(){
+  const $ = s => document.querySelector(s);
+  const state = { page: "dynamic", tabIndex: 0, railIndex: 0, dynamicType: 0, up: 0, rankingArea: 0, dlFilter: 0, searchType: 0, searchSort: 0, pgcType: 0, pgcFilter: 0, msgTab: 0 };
+  const screen = $("#screen"), body = $("#body"), head = $("#pageHead");
+
+  const pages = {
+    dynamic: {
+      title: "动态", icon: "refresh",
+      primary: ["全部", "视频", "图文"],
+      railLead: "filter",
+      rail: ["全部 UP", "老番茄", "某幻君", "凉花みなせ", "泛式"],
+      railAvatars: true,
+      renderContent(){
+        const type = state.dynamicType, up = state.up;
+        const names = ["老番茄","某幻君","凉花みなせ","泛式","老番茄"];
+        const texts = [
+          "【凉花みなせ】双人成行新企划公开，本周五晚八点直播间见。",
+          "新视频做完了！这次尝试了完全不同的叙事方式，来看看吧。",
+          "转发动态：周末杂谈直播切片已经上传，感谢大家陪伴。"
+        ];
+        const cols = [["#5d4bff","#9b7bff","#2563eb"],["#fb7299","#ffb199","#f59e0b"],["#0ea5e9","#67e8f9","#10b981"]];
+        let html = "";
+        let shown = 0;
+        for(let i=0; i<3; i++){
+          const isVideo = i !== 1;
+          if(type === 2 && isVideo) continue;
+          if(type === 1 && !isVideo) continue;
+          if(up !== 0 && i !== up - 1) continue;
+          shown++;
+          const name = up === 0 ? names[i] : names[up - 1];
+          const c = cols[i];
+          html += `<div class="dyn-card">
+            <div class="dyn-head"><span class="dyn-av" style="background:linear-gradient(135deg,${c[0]},${c[1]})"></span><span class="dyn-name">${name}</span><span class="dyn-time">${i*2+1} 小时前</span></div>
+            <p class="dyn-text">${texts[i]}</p>
+            ${isVideo ? `<div class="dyn-imgs" style="grid-template-columns:1.8fr 1fr"><i style="aspect-ratio:16/9;background:linear-gradient(135deg,${c[0]},${c[1]})"></i><i style="aspect-ratio:16/9;background:linear-gradient(135deg,${c[1]},${c[2]})"></i></div>` : `<div class="dyn-imgs"><i style="background:linear-gradient(135deg,${c[0]},${c[1]})"></i><i style="background:linear-gradient(135deg,${c[1]},${c[2]})"></i><i style="background:linear-gradient(135deg,${c[2]},${c[0]})"></i></div>`}
+            <div class="dyn-stat"><span>转发<b>${12+i}</b></span><span>评论<b>${28+i*5}</b></span><span>赞<b>${132+i*17}</b></span></div>
+          </div>`;
+        }
+        if(!shown) html = `<div style="padding:34px 0;text-align:center;color:var(--text3);font-size:12px">这个筛选下暂时没有动态</div>`;
+        return html;
+      }
+    },
+    ranking: {
+      title: "排行", icon: "refresh",
+      primary: [],
+      railLead: "filter",
+      rail: ["全站","动画","音乐","游戏","知识","生活","影视"],
+      renderContent(){
+        const area = state.rankingArea;
+        const colors = [["#5d4bff","#9b7bff"],["#fb7299","#ffb199"],["#0ea5e9","#38bdf8"],["#10b981","#6ee7b7"],["#f59e0b","#fde68a"]];
+        const titles = ["【凉花みなせ】双人成行挑战","周末杂谈：聊聊最近的新番","PS2 怀旧游戏速通","夜谈电台 · 深夜陪伴","本周热门游戏集锦","音乐现场：初夏限定"];
+        let html = "";
+        for(let i=0; i<6; i++){
+          const c = colors[i % colors.length];
+          html += `<div class="rank-row">
+            <span class="rank-no ${i<3?'top':''}">${i+1}</span>
+            <span class="rank-thumb" style="background:linear-gradient(135deg,${c[0]},${c[1]})"></span>
+            <div style="min-width:0"><div class="rank-title">${state.rail[area+1]} · ${titles[(i+area)%titles.length]}</div><div class="rank-meta">${(120-i*11)}万播放 · ${(3.2-i*0.3).toFixed(1)}万弹幕</div></div>
+          </div>`;
+        }
+        return html;
+      }
+    },
+    downloads: {
+      title: "我的下载", icon: "search",
+      primary: [],
+      railLead: "filter",
+      rail: ["全部 6","进行中 1","已完成 5"],
+      renderContent(){
+        const f = state.dlFilter;
+        const rows = [
+          ["【凉花みなせ】双人成行挑战", "1080P60 · 1.4 GB · 已完成", "linear-gradient(135deg,#5d4bff,#9b7bff)", 100],
+          ["周末杂谈：聊聊最近的新番", "1080P60 · 860 MB · 下载中 64%", "linear-gradient(135deg,#fb7299,#ffb199)", 64],
+          ["PS2 怀旧游戏速通", "720P60 · 420 MB · 已完成", "linear-gradient(135deg,#0ea5e9,#38bdf8)", 100],
+        ];
+        let html = "";
+        rows.forEach((r,i)=>{
+          if(f === 1 && i !== 1) return;
+          if(f === 2 && i === 1) return;
+          html += `<div class="dl-card">
+            <span class="dl-cover" style="background:${r[2]}"></span>
+            <div style="min-width:0;flex:1"><div class="dl-title">${r[0]}</div><div class="dl-meta">${r[1]}</div>
+            <div class="dl-progress"><i style="width:${r[3]}%"></i></div></div>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#73737f" stroke-width="1.7" stroke-linecap="round"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>
+          </div>`;
+        });
+        if(!html) html = `<div style="padding:34px 0;text-align:center;color:var(--text3);font-size:12px">这个筛选下没有下载任务</div>`;
+        return html;
+      }
+    },
+    search: {
+      title: "搜索 · 原神",
+      icon: "back",
+      primary: ["视频","用户","专栏","直播","番剧","影视"],
+      railLead: "sort",
+      rail: ["综合排序","最多播放","最新发布","最多弹幕","最多收藏"],
+      renderContent(){
+        const t = state.searchType, s = state.searchSort;
+        if(t === 1){
+          let html = "";
+          ["原神官方","原神攻略组","提瓦特小助手","原神观测枢"].forEach((n,i)=>{
+            const c=[["#5d4bff","#9b7bff"],["#fb7299","#ffb199"],["#0ea5e9","#67e8f9"],["#10b981","#6ee7b7"]][i];
+            html += `<div class="s-row"><span class="s-cover" style="width:54px;height:54px;border-radius:50%;background:linear-gradient(135deg,${c[0]},${c[1]})"></span><div><div class="s-title">${n}</div><div class="s-meta">${(180-i*23)}万粉丝 · ${(420-i*60)} 个视频</div><div class="s-desc">提瓦特大陆见闻与攻略分享，持续更新中。</div></div></div>`;
+          });
+          return html;
+        }
+        if(t === 2 || t === 4 || t === 5){
+          let html = `<div class="pgc-grid">`;
+          ["原神编年史","提瓦特风物志","深渊配队指南","角色养成手册","版本前瞻汇总","同人创作精选","剧情解析合集","新手入门必看"].forEach((n,i)=>{
+            const c=[["#5d4bff","#9b7bff"],["#fb7299","#ffb199"],["#0ea5e9","#38c6f4"],["#10b981","#6ee7b7"]][i%4];
+            html += `<div class="pgc-card"><div class="p-cover" style="background:linear-gradient(135deg,${c[0]},${c[1]})"></div><div class="p-title">${n}</div><div class="p-sub">${(9.8-i*0.7).toFixed(1)} 分 · ${(320-i*31)}万播放</div></div>`;
+          });
+          return html + `</div>`;
+        }
+        if(t === 3){
+          return `<div style="padding:30px 0;text-align:center;color:var(--text3);font-size:12px">直播结果：暂时没有正在直播的房间</div>`;
+        }
+        let html = "";
+        ["【原神】4.3 版本全角色测评与抽取建议","原神深渊 12 层满星配队思路","提瓦特探索度 100% 路线规划","原神新活动玩法快速上手"].forEach((n,i)=>{
+          const c=[["#5d4bff","#9b7bff"],["#fb7299","#ffb199"],["#0ea5e9","#38c6f4"],["#10b981","#6ee7b7"]][i];
+          html += `<div class="s-row"><span class="s-cover" style="background:linear-gradient(135deg,${c[0]},${c[1]})"></span><div style="min-width:0"><div class="s-title">${n}</div><div class="s-meta">${(88-i*13)}万播放 · ${(1200-i*200)}弹幕</div><div class="s-desc">UP：原神攻略组 · 3 天前 · 本视频基于 ${s+1} 号排序展示</div></div></div>`;
+        });
+        return html;
+      }
+    },
+    pgc: {
+      title: "番剧 / 影视索引", icon: "refresh",
+      primary: ["番剧","影视","国创","纪录片"],
+      railLead: "filter",
+      rail: ["全部","2026 年","2025 年","完结","热血","奇幻","日常"],
+      renderContent(){
+        let html = `<div class="pgc-grid">`;
+        const names = ["凡人修仙传","时光代理人","雾山五行","灵笼","三体","中国奇谭","刺客伍六七","天官赐福"];
+        names.forEach((n,i)=>{
+          const c=[["#5d4bff","#9b7bff"],["#fb7299","#ffb199"],["#0ea5e9","#38c6f4"],["#10b981","#6ee7b7"]][i%4];
+          html += `<div class="pgc-card"><div class="p-cover" style="background:linear-gradient(135deg,${c[0]},${c[1]})"></div><div class="p-title">${n}</div><div class="p-sub">${state.rail[state.pgcFilter+1] || '全部'} · ${(9.8-i*0.4).toFixed(1)} 分</div></div>`;
+        });
+        return html + `</div>`;
+      }
+    },
+    messages: {
+      title: "消息", icon: "refresh",
+      primary: ["回复", "＠我的", "赞"],
+      counts: ["12", "3", "48"],
+      rail: [],
+      renderContent(){
+        const t = state.msgTab;
+        const rows = [
+          ["凉花みなせ","回复了你的评论：感谢支持！本周五见～","2 分钟前","#5d4bff","#9b7bff"],
+          ["某幻君","在动态中 @ 了你：来看今晚的直播！","1 小时前","#fb7299","#ffb199"],
+          ["老番茄","赞了你的评论：确实如此，分析得很到位。","3 小时前","#0ea5e9","#38c6f4"],
+          ["泛式","回复了你的评论：下期杂谈会聊到这个话题。","昨天","#10b981","#6ee7b7"],
+        ];
+        const filtered = t === 0 ? rows : t === 1 ? [rows[1]] : [rows[2]];
+        let html = "";
+        filtered.forEach(r=>{
+          html += `<div class="msg-row"><span class="msg-av" style="background:linear-gradient(135deg,${r[3]},${r[4]})"></span><div style="min-width:0;flex:1"><div style="display:flex;align-items:center;gap:6px"><span class="msg-name">${r[0]}</span><span class="msg-time">${r[2]}</span></div><div class="msg-text">${r[1]}</div></div></div>`;
+        });
+        if(!filtered.length) html = `<div style="padding:34px 0;text-align:center;color:var(--text3);font-size:12px">这里暂时没有消息</div>`;
+        return html;
+      }
+    }
+  };
+  const icons = {
+    refresh: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+    search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg>',
+    back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>'
+  };
+  const leadIcons = {
+    filter: '<svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
+    sort: '<svg viewBox="0 0 24 24"><path d="M7 5v14M7 19l-3-3M7 19l3-3M17 19V5M17 5l-3 3M17 5l3 3"/></svg>'
+  };
+
+  function getPageState(p){
+    return {
+      dynamic: { primary: state.dynamicType, rail: state.up },
+      ranking: { primary: 0, rail: state.rankingArea },
+      downloads: { primary: 0, rail: state.dlFilter },
+      search: { primary: state.searchType, rail: state.searchSort },
+      pgc: { primary: state.pgcType, rail: state.pgcFilter },
+      messages: { primary: state.msgTab, rail: 0 }
+    }[p];
+  }
+  function setPageState(p, which, i){
+    if(p === "dynamic"){ if(which==="primary") state.dynamicType=i; else state.up=i; }
+    else if(p === "ranking") state.rankingArea=i;
+    else if(p === "downloads") state.dlFilter=i;
+    else if(p === "search"){ if(which==="primary") state.searchType=i; else state.searchSort=i; }
+    else if(p === "pgc"){ if(which==="primary") state.pgcType=i; else state.pgcFilter=i; }
+    else if(p === "messages") state.msgTab=i;
+  }
+  function placePill(track, pill, target, instant){
+    if(!target) return;
+    const cr = track.getBoundingClientRect(), tr = target.getBoundingClientRect();
+    if(instant){ pill.style.transition = "none"; }
+    pill.style.left = (tr.left - cr.left + track.scrollLeft) + "px";
+    pill.style.width = tr.width + "px";
+    pill.classList.add("ready");
+    if(instant) requestAnimationFrame(()=>pill.style.transition = "");
+  }
+  function placeUnderline(wrap, under, target, instant){
+    if(!target) return;
+    const cr = wrap.getBoundingClientRect(), tr = target.getBoundingClientRect();
+    if(instant){ under.style.transition = "none"; }
+    under.style.left = (tr.left - cr.left + wrap.scrollLeft) + "px";
+    under.style.width = tr.width + "px";
+    if(instant) requestAnimationFrame(()=>under.style.transition = "");
+  }
+  let currentPage = "dynamic";
+  function renderPage(page, initial){
+    currentPage = page;
+    document.querySelectorAll("#demoNav button").forEach(b=>b.classList.toggle("active", b.dataset.page===page));
+    const def = pages[page];
+    const ps = getPageState(page);
+    head.innerHTML = `<span class="page-title">${def.title}</span><span class="head-icon">${icons[def.icon] || ""}</span>`;
+    // rail dynamic icon
+    $("#railDynamic").classList.toggle("active", page === "dynamic");
+    document.querySelector('[data-rail="home"]').classList.toggle("active", page === "ranking");
+    let html = `<div class="body">`;
+    if(def.primary && def.primary.length){
+      html += `<div class="tabs-wrap"><div class="tabs" id="primaryTabs">`;
+      def.primary.forEach((t,i)=>{
+        const count = def.counts ? `<span class="count">${def.counts[i]}</span>` : "";
+        html += `<button class="tab ${i===ps.primary?'active':''}" type="button" data-i="${i}">${t}${count}</button>`;
+      });
+      html += `<span class="tab-underline" id="tabUnderline"></span></div><span class="tabs-tip">L1/R1 切换</span></div>`;
+    }
+    if(def.rail && def.rail.length){
+      html += `<div class="rail-zone"><div class="filter-rail"><span class="rail-lead">${leadIcons[def.railLead]||leadIcons.filter}</span><div class="rail-track" id="railTrack"><span class="rail-pill" id="railPill"></span>`;
+      def.rail.forEach((r,i)=>{
+        const av = def.railAvatars && i>0 ? `<i class="rail-avatar ${i===2?'b':i===3?'c':i===4?'d':''}"></i>` : "";
+        html += `<button class="rail-chip ${i===ps.rail?'active':''}" type="button" data-i="${i}">${av}${r}</button>`;
+      });
+      html += `</div></div><div class="rail-hint"><span>${page==='dynamic' ? '按 UP 主筛选动态' : page==='ranking' ? '排行榜分区' : page==='downloads' ? '按任务状态筛选' : page==='search' ? '结果排序' : '筛选与排序'}</span><span class="path">L2/R2 切换</span></div></div>`;
+    }
+    html += `<div class="content" id="content">${def.renderContent()}</div></div>`;
+    body.innerHTML = html;
+    // bind
+    head.querySelector(".head-icon")?.addEventListener("click", ()=>{});
+    body.querySelectorAll("#primaryTabs .tab").forEach(btn=>{
+      btn.addEventListener("click", ()=>{
+        const i = +btn.dataset.i;
+        if(i === getPageState(page).primary) return;
+        setPageState(page, "primary", i);
+        updateSelections(true);
+        swapContent();
+      });
+    });
+    body.querySelectorAll("#railTrack .rail-chip").forEach(btn=>{
+      btn.addEventListener("click", ()=>{
+        const i = +btn.dataset.i;
+        if(i === getPageState(page).rail) return;
+        setPageState(page, "rail", i);
+        updateSelections(true);
+        swapContent();
+      });
+    });
+    requestAnimationFrame(()=>{ placePill($("#railTrack"), $("#railPill"), body.querySelector("#railTrack .rail-chip.active"), true); placeUnderline($("#primaryTabs"), $("#tabUnderline"), body.querySelector("#primaryTabs .tab.active"), true); });
+  }
+  function updateSelections(slide){
+    const page = currentPage, def = pages[page], ps = getPageState(page);
+    const tabs = body.querySelectorAll("#primaryTabs .tab");
+    tabs.forEach((b,i)=>b.classList.toggle("active", i===ps.primary));
+    placeUnderline($("#primaryTabs"), $("#tabUnderline"), tabs[ps.primary], !slide);
+    const rail = body.querySelector("#railTrack");
+    if(rail){
+      const chips = rail.querySelectorAll(".rail-chip");
+      chips.forEach((b,i)=>b.classList.toggle("active", i===ps.rail));
+      const target = chips[ps.rail];
+      if(target) placePill(rail, $("#railPill"), target, !slide);
+    }
+  }
+  function swapContent(){
+    const content = $("#content");
+    if(!content) return;
+    content.classList.add("swap");
+    setTimeout(()=>{
+      content.innerHTML = pages[currentPage].renderContent();
+      content.classList.remove("swap");
+    }, 120);
+  }
+  document.querySelectorAll("#demoNav button").forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      if(btn.dataset.page === currentPage) return;
+      const content = $("#content");
+      if(content){
+        content.classList.add("swap");
+        setTimeout(()=>renderPage(btn.dataset.page, false), 120);
+      } else renderPage(btn.dataset.page, false);
+    });
+  });
+  $("#themeBtn").addEventListener("click", ()=>{
+    screen.classList.toggle("light");
+    $("#themeBtn").textContent = screen.classList.contains("light") ? "切换深色" : "切换亮色";
+    requestAnimationFrame(()=>{ placePill($("#railTrack"), $("#railPill"), body.querySelector("#railTrack .rail-chip.active"), true); placeUnderline($("#primaryTabs"), $("#tabUnderline"), body.querySelector("#primaryTabs .tab.active"), true); });
+  });
+  window.addEventListener("resize", ()=>{ placePill($("#railTrack"), $("#railPill"), body.querySelector("#railTrack .rail-chip.active"), true); placeUnderline($("#primaryTabs"), $("#tabUnderline"), body.querySelector("#primaryTabs .tab.active"), true); });
+  renderPage("dynamic", true);
+})();
+</script>
+</body>
+</html>

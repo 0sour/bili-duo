@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package cn.xfangfang.biliduo.ui.history
 
 import android.widget.Toast
@@ -31,9 +33,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +64,10 @@ import cn.xfangfang.biliduo.ui.common.DuoPalette
 import cn.xfangfang.biliduo.ui.common.DuoPillButton
 import cn.xfangfang.biliduo.ui.common.DuoSearchField
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoPageFocusGate
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.duo.restoreDuoPageFocusLater
 import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
@@ -74,6 +82,11 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoCollapsibleRow
+import cn.xfangfang.biliduo.ui.duo.DuoDeferred
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
 
 @Composable
 fun HistoryScreen(
@@ -98,22 +111,47 @@ fun HistoryScreen(
     var searchMode by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<HistoryItem?>(null) }
     var deleteFocus by remember { mutableStateOf<FocusRequester?>(null) }
+    var removingKey by remember { mutableStateOf<String?>(null) }
+    val entryEpoch = remember { DuoFocusController.interactionEpoch() }
+    var listFocusEpoch by remember { mutableLongStateOf(-1L) }
+    var pendingDeleteEpoch by remember { mutableLongStateOf(-1L) }
+    var lastFocusedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val itemFocuses = remember { mutableMapOf<String, FocusRequester>() }
+    fun historyKey(item: HistoryItem): String = "${item.bvid}_${item.viewAt}_${item.cid}"
+    fun historyFocus(key: String): FocusRequester =
+        itemFocuses.getOrPut(key) { FocusRequester() }
+    fun historyLazyIndex(items: List<HistoryItem>, grouped: Map<String, List<HistoryItem>>, key: String): Int {
+        var running = 0
+        grouped.forEach { (_, list) ->
+            val inGroup = list.indexOfFirst { historyKey(it) == key }
+            if (inGroup >= 0) return running + 1 + inGroup
+            running += 1 + list.size
+        }
+        return -1
+    }
 
     val displayItems by remember {
         derivedStateOf {
             if (uiState.searchQuery.isBlank()) uiState.items else uiState.searchResults
         }
     }
+    LaunchedEffect(displayItems, removingKey) {
+        val key = removingKey ?: return@LaunchedEffect
+        if (displayItems.none { historyKey(it) == key }) removingKey = null
+    }
 
     val loggedIn = cn.xfangfang.biliduo.data.api.BilibiliApi.parseSelfMid() != null
+    RegisterDuoPrimaryFocus(
+        "history_primary",
+        if (displayItems.isNotEmpty()) firstItemFocus else retryFocus,
+    )
 
     LaunchedEffect(Unit) {
         if (loggedIn) viewModel.loadHistory()
     }
     LaunchedEffect(loggedIn) {
         if (!loggedIn) {
-            delay(80)
-            runCatching { retryFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(retryFocus, entryEpoch)
         }
     }
     LaunchedEffect(loggedIn, uiState.isLoading, displayItems.size, uiState.searchQuery) {
@@ -153,10 +191,38 @@ fun HistoryScreen(
         if (shouldLoadMore) viewModel.loadMore()
     }
 
-    LaunchedEffect(uiState.isLoading, searchMode) {
-        if (!searchMode && displayItems.isNotEmpty() && !uiState.isLoading) {
-            delay(80)
-            runCatching { firstItemFocus.requestPageFocus() }
+    LaunchedEffect(uiState.isLoading, searchMode, displayItems.size, uiState.error) {
+        if (!searchMode && !uiState.isLoading) {
+            val epoch = if (listFocusEpoch >= 0L) listFocusEpoch else entryEpoch
+            if (displayItems.isNotEmpty()) {
+                val savedKey = lastFocusedKey
+                val targetKey = if (savedKey != null && displayItems.any { historyKey(it) == savedKey } &&
+                    !DuoPageFocusGate.railLocked
+                ) savedKey else historyKey(displayItems.first())
+                val lazyIndex = if (targetKey != historyKey(displayItems.first())) {
+                    val grouped = if (uiState.searchQuery.isBlank()) {
+                        displayItems.groupBy { historyDateLabel(it.viewAt) }
+                    } else {
+                        linkedMapOf("搜索结果" to displayItems)
+                    }
+                    historyLazyIndex(displayItems, grouped, targetKey)
+                } else {
+                    0
+                }
+                val isFirst = targetKey == historyKey(displayItems.first())
+                val target = if (isFirst) firstItemFocus else historyFocus(targetKey)
+                if (!isFirst) {
+                    scope.launch {
+                        if (lazyIndex >= 0) runCatching { listState.scrollToItem(lazyIndex) }
+                        requestDuoFocusWhenReady(target, epoch, maxFrames = 4)
+                    }
+                } else {
+                    requestDuoFocusWhenReady(target, epoch)
+                }
+            } else if (uiState.error != null) {
+                requestDuoFocusWhenReady(retryFocus, epoch)
+            }
+            listFocusEpoch = -1L
         }
         if (displayItems.isEmpty()) onFocusCleared()
     }
@@ -164,8 +230,7 @@ fun HistoryScreen(
     LaunchedEffect(searchMode) {
         if (searchMode) {
             // C: keep the ring on 取消 instead of focusing the input.
-            delay(80)
-            runCatching { searchCancelFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(searchCancelFocus, DuoFocusController.interactionEpoch())
         } else {
             keyboard?.hide()
             viewModel.setSearchQuery("")
@@ -174,6 +239,7 @@ fun HistoryScreen(
 
     LaunchedEffect(uiState.actionError) {
         uiState.actionError?.let {
+            removingKey = null
             Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
             viewModel.clearActionError()
         }
@@ -192,6 +258,7 @@ fun HistoryScreen(
                 true
             }
             searchMode -> session?.setBackInterceptor {
+                listFocusEpoch = DuoFocusController.interactionEpoch()
                 searchMode = false
                 true
             }
@@ -210,7 +277,10 @@ fun HistoryScreen(
         DuoPageHeader(
             title = "观看历史",
             onBack = {
-                if (searchMode) searchMode = false else {
+                if (searchMode) {
+                    listFocusEpoch = DuoFocusController.interactionEpoch()
+                    searchMode = false
+                } else {
                     keyboard?.hide()
                     onBack()
                 }
@@ -247,7 +317,10 @@ fun HistoryScreen(
                 Spacer(Modifier.width(8.dp))
                 DuoPillButton(
                     text = "取消",
-                    onClick = { searchMode = false },
+                    onClick = {
+                        listFocusEpoch = DuoFocusController.interactionEpoch()
+                        searchMode = false
+                    },
                     focusRequester = searchCancelFocus,
                 )
             }
@@ -330,17 +403,21 @@ fun HistoryScreen(
                                 items = list,
                                 key = { "${it.bvid}_${it.viewAt}_${it.cid}" },
                             ) { item ->
+                                val itemKey = historyKey(item)
+                                val removing = removingKey == itemKey
+                                Box(modifier = Modifier.animateItemPlacement()) {
+                                DuoCollapsibleRow(removing = removing) {
                                 HistoryRow(
                                     item = item,
-                                    firstFocus = if (
-                                        "${item.bvid}_${item.viewAt}_${item.cid}" == firstKey
-                                    ) {
+                                    firstFocus = if (removing) null else if (itemKey == firstKey) {
                                         firstItemFocus
                                     } else {
-                                        null
+                                        historyFocus(itemKey)
                                     },
+                                    removing = removing,
                                     onFocusChanged = { focused ->
                                         if (focused) {
+                                            lastFocusedKey = itemKey
                                             onVideoFocused(item.toTopPreview())
                                         } else {
                                             onFocusCleared()
@@ -352,6 +429,8 @@ fun HistoryScreen(
                                         confirmDelete = item
                                     },
                                 )
+                                }
+                                }
                             }
                         }
                         item(key = "footer") {
@@ -391,9 +470,27 @@ fun HistoryScreen(
             confirmText = "删除",
             danger = true,
             onConfirm = {
+                val key = historyKey(item)
+                val index = displayItems.indexOfFirst { historyKey(it) == key }
+                val nextItem = displayItems.getOrNull(index + 1) ?: displayItems.getOrNull(index - 1)
+                val nextKey = nextItem?.let(::historyKey)
                 confirmDelete = null
                 deleteFocus = null
-                viewModel.deleteHistory(item)
+                lastFocusedKey = nextKey
+                val epoch = DuoFocusController.interactionEpoch()
+                listFocusEpoch = epoch
+                if (nextItem != null && nextKey != null) {
+                    val target = if (nextKey == displayItems.firstOrNull()?.let(::historyKey)) {
+                        firstItemFocus
+                    } else {
+                        historyFocus(nextKey)
+                    }
+                    scope.launch { requestDuoFocusWhenReady(target, epoch, maxFrames = 4) }
+                }
+                removingKey = key
+                DuoDeferred.runAfter(DuoMotion.COLLAPSE_MS.toLong()) {
+                    viewModel.deleteHistory(item)
+                }
             },
             onCancel = {
                 closeDeleteConfirm()
@@ -407,6 +504,7 @@ fun HistoryScreen(
 private fun HistoryRow(
     item: HistoryItem,
     firstFocus: FocusRequester?,
+    removing: Boolean = false,
     onFocusChanged: (Boolean) -> Unit,
     onClick: () -> Unit,
     onDelete: (FocusRequester) -> Unit,
@@ -414,12 +512,17 @@ private fun HistoryRow(
     var contentFocused by remember { mutableStateOf(false) }
     var actionFocused by remember { mutableStateOf(false) }
     val actionFocus = remember { FocusRequester() }
+    val pressSource = remember { MutableInteractionSource() }
     val duration = item.page?.duration?.takeIf { it > 0 } ?: item.duration
-    val progressFraction = if (duration > 0) {
+    val targetFraction = if (duration > 0) {
         (item.progress.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }
+    val progressFraction = cn.xfangfang.biliduo.ui.duo.rememberDuoAnimatedProgress(
+        target = targetFraction,
+        resetKey = item.bvid to item.viewAt,
+    )
     val timeText = remember(item.viewAt) {
         if (item.viewAt <= 0) "" else SimpleDateFormat("MM/dd HH:mm", Locale.getDefault())
             .format(Date(item.viewAt * 1000))
@@ -450,7 +553,12 @@ private fun HistoryRow(
                     contentFocused = it.isFocused
                     onFocusChanged(it.isFocused)
                 }
-                .duoClickable(onClick = onClick)
+                .then(
+                    if (removing) Modifier
+                    else Modifier
+                        .duoPressEffect(pressSource)
+                        .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+                )
                 .padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -545,19 +653,21 @@ private fun HistoryRow(
 
         }
 
-        Spacer(Modifier.width(4.dp))
+        if (!removing) {
+            Spacer(Modifier.width(4.dp))
 
-        DuoIconAction(
-            icon = Icons.Outlined.DeleteOutline,
-            contentDescription = "删除历史",
-            tint = if (actionFocused) DuoPalette.Secondary else DuoPalette.Tertiary,
-            onFocusChanged = { actionFocused = it },
-            modifier = Modifier
-                // 8dp leaves room for the 5.75dp ring inside the card clip.
-                .padding(end = 8.dp)
-                .focusRequester(actionFocus),
-            onClick = { onDelete(actionFocus) },
-        )
+            DuoIconAction(
+                icon = Icons.Outlined.DeleteOutline,
+                contentDescription = "删除历史",
+                tint = if (actionFocused) DuoPalette.Secondary else DuoPalette.Tertiary,
+                onFocusChanged = { actionFocused = it },
+                modifier = Modifier
+                    // 8dp leaves room for the 5.75dp ring inside the card clip.
+                    .padding(end = 8.dp)
+                    .focusRequester(actionFocus),
+                onClick = { onDelete(actionFocus) },
+            )
+        }
     }
 }
 

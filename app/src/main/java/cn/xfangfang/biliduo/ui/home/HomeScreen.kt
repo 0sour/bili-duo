@@ -5,6 +5,7 @@ package cn.xfangfang.biliduo.ui.home
 import android.widget.Toast
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -55,10 +56,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +70,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -92,9 +96,19 @@ import cn.xfangfang.biliduo.duo.DuoSessionViewModel
 import cn.xfangfang.biliduo.ui.theme.DuoTheme
 import cn.xfangfang.biliduo.ui.common.DuoPalette
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoPageFocusGate
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.duo.GridFocusNavigator
 import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabContent
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabColumn
+import cn.xfangfang.biliduo.ui.duo.duoShimmer
+import cn.xfangfang.biliduo.ui.duo.rememberDuoShimmerProgress
 import cn.xfangfang.biliduo.ui.duo.duoGridVertical
 import cn.xfangfang.biliduo.ui.duo.duoTabCycling
 import cn.xfangfang.biliduo.ui.duo.rememberGridFocusNavigator
@@ -103,7 +117,19 @@ import cn.xfangfang.biliduo.ui.top.TopGlyph
 import cn.xfangfang.biliduo.ui.top.TopPreviewUi
 import cn.xfangfang.biliduo.util.fixPic
 import cn.xfangfang.biliduo.util.formatCount
-import kotlinx.coroutines.delay
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableStateMapOf
+import cn.xfangfang.biliduo.ui.duo.DuoSlidingIndicator
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import cn.xfangfang.biliduo.ui.duo.DuoFilterLeadIcon
+import cn.xfangfang.biliduo.ui.duo.DuoFilterRailSurface
+import androidx.compose.ui.layout.onSizeChanged
 
 private val HomeBg: Color @Composable get() = DuoTheme.colors.bg
 private val HomeCardBg: Color @Composable get() = DuoTheme.colors.surface1
@@ -175,34 +201,49 @@ fun HomeScreen(
             ?.subAreas?.size ?: 0
         List(count) { FocusRequester() }
     }
+    val entryEpoch = remember { DuoFocusController.interactionEpoch() }
     var pendingAreaFocus by remember { mutableStateOf(false) }
+    var pendingAreaEpoch by remember { mutableLongStateOf(-1L) }
     val rankingFocusers = remember(homeRankingAreas.size) {
         List(homeRankingAreas.size) { FocusRequester() }
     }
     var pendingRankingFocus by remember { mutableStateOf(false) }
+    var pendingRankingEpoch by remember { mutableLongStateOf(-1L) }
 
     LaunchedEffect(state.rankingRid, pendingRankingFocus) {
-        if (pendingRankingFocus) {
-            delay(80L)
-            val index = homeRankingAreas.indexOfFirst { it.rid == state.rankingRid }
-            rankingFocusers.getOrNull(index)?.let { runCatching { it.requestPageFocus() } }
-            pendingRankingFocus = false
+        if (!pendingRankingFocus) return@LaunchedEffect
+        val epoch = if (pendingRankingEpoch >= 0L) {
+            pendingRankingEpoch
+        } else {
+            entryEpoch
         }
+        val index = homeRankingAreas.indexOfFirst { it.rid == state.rankingRid }
+        requestDuoFocusWhenReady(rankingFocusers.getOrNull(index), epoch)
+        pendingRankingFocus = false
+        pendingRankingEpoch = -1L
     }
 
     LaunchedEffect(state.liveAreaId, pendingAreaFocus) {
-        if (pendingAreaFocus) {
-            delay(80L)
-            if (state.liveAreaId == 0) {
-                runCatching { areaFocus.requestPageFocus() }
-            } else {
-                val index = state.liveAreas.indexOfFirst { it.id == state.liveAreaId }
-                areaFocusers.getOrNull(index)?.let { runCatching { it.requestPageFocus() } }
-            }
-            pendingAreaFocus = false
+        if (!pendingAreaFocus) return@LaunchedEffect
+        val epoch = if (pendingAreaEpoch >= 0L) {
+            pendingAreaEpoch
+        } else {
+            entryEpoch
         }
+        val target = if (state.liveAreaId == 0) {
+            areaFocus
+        } else {
+            val index = state.liveAreas.indexOfFirst { it.id == state.liveAreaId }
+            areaFocusers.getOrNull(index)
+        }
+        requestDuoFocusWhenReady(target, epoch)
+        pendingAreaFocus = false
+        pendingAreaEpoch = -1L
     }
     var tabFocusTarget by remember { mutableStateOf<TabFocusTarget?>(TabFocusTarget.CONTENT) }
+    var pendingTabEpoch by remember { mutableLongStateOf(-1L) }
+    var refreshEpoch by remember { mutableLongStateOf(-1L) }
+    var pendingDislikeEpoch by remember { mutableLongStateOf(-1L) }
     val isPgc = state.tab.isPgc
     val isLive = state.tab.isLive
     val itemsEmpty = when {
@@ -215,6 +256,9 @@ fun HomeScreen(
         isPgc -> state.pgcItems.firstOrNull()?.seasonId
         else -> state.items.firstOrNull()?.bvid
     }
+
+    // The rail's Right key and async loads use this explicit primary target.
+    RegisterDuoPrimaryFocus("home_primary", if (itemsEmpty) refreshFocus else firstFocus)
 
     LaunchedEffect(state.tab) {
         onTopAmbient(homeTabAmbient(state.tab))
@@ -237,7 +281,18 @@ fun HomeScreen(
 
     LaunchedEffect(state.tab, firstKey, state.liveFollowed.size, itemsEmpty, tabFocusTarget) {
         if (itemsEmpty || tabFocusTarget != TabFocusTarget.CONTENT) return@LaunchedEffect
-        delay(80L)
+        if (DuoPageFocusGate.railLocked) {
+            // The rail still owns focus; pressing Right will call the
+            // explicitly registered primary instead of geometry search.
+            tabFocusTarget = null
+            pendingTabEpoch = -1L
+            return@LaunchedEffect
+        }
+        val epoch = if (pendingTabEpoch >= 0L) {
+            pendingTabEpoch
+        } else {
+            entryEpoch
+        }
         val savedKey = lastFocusedKey
         val savedIndex = when {
             isLive -> savedKey?.removePrefix("live:")?.toLongOrNull()?.let { id ->
@@ -260,23 +315,26 @@ fun HomeScreen(
         }
         when {
             followedIndex >= 0 -> {
-                followedFocusers.getOrNull(followedIndex)?.let {
-                    runCatching { it.requestPageFocus() }
-                }
+                requestDuoFocusWhenReady(followedFocusers.getOrNull(followedIndex), epoch)
             }
             savedIndex > 0 && isLive -> liveNavigator.focus(savedIndex, state.liveItems.size)
             savedIndex > 0 && isPgc -> pgcNavigator.focus(savedIndex, state.pgcItems.size)
             savedIndex > 0 -> videoNavigator.focus(savedIndex, state.items.size)
-            else -> runCatching { firstFocus.requestPageFocus() }
+            else -> requestDuoFocusWhenReady(firstFocus, epoch)
         }
+        pendingTabEpoch = -1L
         tabFocusTarget = null
     }
-    LaunchedEffect(state.tab, tabFocusTarget) {
-        // A directly activated tab owns focus. Keep it through the async feed
-        // load, then drop the marker so a later load does not re-focus content.
-        if (tabFocusTarget == TabFocusTarget.TAB) {
-            delay(220L)
-            if (tabFocusTarget == TabFocusTarget.TAB) tabFocusTarget = null
+    LaunchedEffect(state.tab, tabFocusTarget, state.isLoading) {
+        // A directly activated tab owns focus. Keep the marker through the
+        // async load, then drop it so later pagination/refreshes do not pull
+        // focus into content. Frame-based fallback avoids a fixed 220ms wait.
+        if (tabFocusTarget != TabFocusTarget.TAB) return@LaunchedEffect
+        if (state.isLoading) return@LaunchedEffect
+        withFrameNanos { }
+        withFrameNanos { }
+        if (tabFocusTarget == TabFocusTarget.TAB && !state.isLoading) {
+            tabFocusTarget = null
         }
     }
 
@@ -290,22 +348,26 @@ fun HomeScreen(
             return@LaunchedEffect
         }
         if (!refreshHadLoading) return@LaunchedEffect
-        delay(120L)
+        val epoch = if (refreshEpoch >= 0L) {
+            refreshEpoch
+        } else {
+            entryEpoch
+        }
         // Requesting focus on an off-screen first card used to fail silently,
         // leaving the old scroll offset and no ring. Reset the active grid to
-        // the top first, then focus the first row after it is composed.
+        // the top first, then focus the first row once it composes.
         runCatching {
             if (isPgc) pgcGridState.scrollToItem(0) else gridState.scrollToItem(0)
         }
-        delay(80L)
         val hasItems = when {
             isLive -> state.liveItems.isNotEmpty()
             isPgc -> state.pgcItems.isNotEmpty()
             else -> state.items.isNotEmpty()
         }
-        if (hasItems) runCatching { firstFocus.requestPageFocus() }
+        if (hasItems) requestDuoFocusWhenReady(firstFocus, epoch)
         refreshHadLoading = false
         refreshFocusMode = RefreshFocusMode.NONE
+        refreshEpoch = -1L
     }
 
     // START on a focused recommend card opens "not interested". The hint only
@@ -319,7 +381,7 @@ fun HomeScreen(
                 )
             state.tab == HomeTab.RECOMMEND && focusedRecommendItem != null ->
                 session.setHintOverride(
-                    "START 不感兴趣 · ${gamepadStyle.actionLabel} 刷新 · LB/RB 切标签"
+                    "START 不感兴趣 · ${gamepadStyle.actionLabel} 刷新 · L1/R1 切标签"
                 )
             else -> session.setHintOverride(null)
         }
@@ -330,6 +392,7 @@ fun HomeScreen(
         if (session != null && dislikeTarget != null) {
             session.setBackInterceptor {
                 dislikeTarget = null
+                pendingDislikeEpoch = DuoFocusController.interactionEpoch()
                 pendingDislikeFocus = dislikeOriginIndex
                 true
             }
@@ -340,14 +403,19 @@ fun HomeScreen(
     LaunchedEffect(pendingDislikeFocus, state.items) {
         val index = pendingDislikeFocus ?: return@LaunchedEffect
         if (state.isLoading) return@LaunchedEffect
-        delay(120L)
+        val epoch = if (pendingDislikeEpoch >= 0L) {
+            pendingDislikeEpoch
+        } else {
+            entryEpoch
+        }
         val target = index.coerceAtMost(state.items.lastIndex)
         if (target > 0) {
             videoNavigator.focus(target, state.items.size)
         } else {
-            runCatching { firstFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(firstFocus, epoch)
         }
         pendingDislikeFocus = null
+        pendingDislikeEpoch = -1L
     }
 
     val shouldLoadMore by remember {
@@ -375,12 +443,14 @@ fun HomeScreen(
         isLive -> {
             {
                 viewModel.cycleLiveArea(-1)
+                pendingAreaEpoch = DuoFocusController.interactionEpoch()
                 pendingAreaFocus = true
             }
         }
         state.tab == HomeTab.RANKING -> {
             {
                 viewModel.cycleRankingArea(-1)
+                pendingRankingEpoch = DuoFocusController.interactionEpoch()
                 pendingRankingFocus = true
             }
         }
@@ -390,12 +460,14 @@ fun HomeScreen(
         isLive -> {
             {
                 viewModel.cycleLiveArea(1)
+                pendingAreaEpoch = DuoFocusController.interactionEpoch()
                 pendingAreaFocus = true
             }
         }
         state.tab == HomeTab.RANKING -> {
             {
                 viewModel.cycleRankingArea(1)
+                pendingRankingEpoch = DuoFocusController.interactionEpoch()
                 pendingRankingFocus = true
             }
         }
@@ -409,10 +481,12 @@ fun HomeScreen(
             .background(HomeBg)
             .duoTabCycling(
                 onPreviousTab = {
+                    pendingTabEpoch = DuoFocusController.interactionEpoch()
                     tabFocusTarget = TabFocusTarget.CONTENT
                     viewModel.cycleTab(-1)
                 },
                 onNextTab = {
+                    pendingTabEpoch = DuoFocusController.interactionEpoch()
                     tabFocusTarget = TabFocusTarget.CONTENT
                     viewModel.cycleTab(1)
                 },
@@ -438,6 +512,7 @@ fun HomeScreen(
                 } else if (event.key == Key.X || event.key == Key.ButtonX) {
                     // Refresh returns to the first row / first card. Do not
                     // keep the old scroll offset or park on the refresh button.
+                    refreshEpoch = DuoFocusController.interactionEpoch()
                     refreshFocusMode = RefreshFocusMode.FIRST_CARD
                     refreshHadLoading = false
                     viewModel.refresh()
@@ -460,6 +535,7 @@ fun HomeScreen(
             onRefresh = {
                 // Activating the header button: after the new feed lands, the
                 // ring goes to the first card instead of staying on the button.
+                refreshEpoch = DuoFocusController.interactionEpoch()
                 refreshFocusMode = RefreshFocusMode.FIRST_CARD
                 refreshHadLoading = false
                 viewModel.refresh()
@@ -487,11 +563,13 @@ fun HomeScreen(
             )
         }
 
+        DuoAnimatedTabContent(
+            tabKey = state.tab to state.rankingRid,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
         when {
             !isLive && state.isLoading && itemsEmpty -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = HomePink, modifier = Modifier.size(28.dp))
-                }
+                HomeSkeletonGrid()
             }
             !isLive && state.error != null && itemsEmpty -> {
                 Column(
@@ -626,21 +704,25 @@ fun HomeScreen(
             }
         }
         }
+        }
 
         dislikeTarget?.let { target ->
             HomeDislikeOverlay(
                 item = target,
                 onCancel = {
                     dislikeTarget = null
+                    pendingDislikeEpoch = DuoFocusController.interactionEpoch()
                     pendingDislikeFocus = dislikeOriginIndex
                 },
                 onConfirm = { reasonId ->
+                    val actionEpoch = DuoFocusController.interactionEpoch()
                     viewModel.dislikeRecommend(target, reasonId) { ok, message ->
                         if (ok) {
                             dislikeTarget = null
                             if (focusedRecommendItem?.bvid == target.bvid) {
                                 focusedRecommendItem = null
                             }
+                            pendingDislikeEpoch = actionEpoch
                             pendingDislikeFocus = dislikeOriginIndex
                             Toast.makeText(context, "已标记不感兴趣", Toast.LENGTH_SHORT).show()
                         } else {
@@ -662,8 +744,11 @@ private fun HomeDislikeOverlay(
     val firstFocus = remember { FocusRequester() }
     val gamepadStyle by GamepadStyleStore.style.collectAsState()
     LaunchedEffect(item.bvid) {
-        delay(80L)
-        runCatching { firstFocus.requestFocus() }
+        requestDuoFocusWhenReady(
+            requester = firstFocus,
+            sinceEpoch = DuoFocusController.interactionEpoch(),
+            allowRailLocked = true,
+        )
     }
     Box(
         modifier = Modifier
@@ -770,44 +855,71 @@ private fun RankingAreaRow(
     focusRequesters: List<FocusRequester>,
     onSelect: (Int) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
+    val rects = remember { mutableStateMapOf<Int, Rect>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val selectedIndex = homeRankingAreas.indexOfFirst { it.rid == selectedRid }.coerceAtLeast(0)
+    Box(
+        Modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
-        homeRankingAreas.forEachIndexed { index, area ->
-            val selected = area.rid == selectedRid
+        DuoFilterRailSurface(Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier.align(Alignment.CenterStart).width(24.dp).height(34.dp),
+                contentAlignment = Alignment.Center,
+            ) { DuoFilterLeadIcon() }
             Box(
                 modifier = Modifier
-                    .height(30.dp)
-                    .then(
-                        if (index < focusRequesters.size) {
-                            Modifier.focusRequester(focusRequesters[index])
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .duoFocusRing(RoundedCornerShape(7.dp))
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(if (selected) HomePink.copy(alpha = 0.14f) else HomeCardBg)
-                    .border(
-                        width = 1.dp,
-                        color = if (selected) HomePink.copy(alpha = 0.5f) else Color.Transparent,
-                        shape = RoundedCornerShape(7.dp),
-                    )
-                    .duoClickable { onSelect(area.rid) }
-                    .padding(horizontal = 9.dp),
-                contentAlignment = Alignment.Center,
+                    .padding(start = 24.dp)
+                    .fillMaxSize()
+                    .onGloballyPositioned { origin = it.positionInRoot() }
             ) {
-                Text(
-                    text = area.label,
-                    color = if (selected) HomePink else HomeSecondary,
-                    fontSize = 10.sp,
-                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                DuoSlidingIndicator(
+                    bounds = rects[selectedIndex],
+                    containerOrigin = origin,
+                    color = HomePink.copy(alpha = 0.15f),
+                    modifier = Modifier.align(Alignment.TopStart),
+                    height = 24.dp,
+                    shape = RoundedCornerShape(50),
+                    borderColor = HomePink.copy(alpha = 0.28f),
+                    borderWidth = 1.dp,
                 )
+                Row(
+                    modifier = Modifier.height(34.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    homeRankingAreas.forEachIndexed { index, area ->
+                        val selected = area.rid == selectedRid
+                        val pressSource = remember { MutableInteractionSource() }
+                        val chipText by animateColorAsState(
+                            targetValue = if (selected) HomePink else HomeSecondary,
+                            animationSpec = tween(DuoMotion.STATE_MS),
+                            label = "rankingChipText",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .height(24.dp)
+                                .then(
+                                    if (index < focusRequesters.size) Modifier.focusRequester(focusRequesters[index]) else Modifier
+                                )
+                                .onGloballyPositioned { rects[index] = it.boundsInRoot() }
+                                .duoFocusRing(RoundedCornerShape(50))
+                                .duoPressEffect(pressSource)
+                                .duoClickable(enabled = true, interactionSource = pressSource) { onSelect(area.rid) }
+                                .padding(horizontal = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = area.label,
+                                color = chipText,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -827,10 +939,12 @@ private fun HomeHeader(
     onIndex: (() -> Unit)?,
     downFocus: FocusRequester?,
 ) {
+    val tabRects = remember { mutableStateMapOf<Int, Rect>() }
+    var tabOrigin by remember { mutableStateOf(Offset.Zero) }
+    Box(Modifier.fillMaxWidth().height(54.dp).onGloballyPositioned { tabOrigin = it.positionInRoot() }) {
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .height(54.dp)
+            .fillMaxSize()
             .padding(start = 16.dp, top = 6.dp, end = 10.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -838,6 +952,7 @@ private fun HomeHeader(
             HomeTabItem(
                 text = tab.label,
                 selected = tab == selected,
+                modifier = Modifier.onGloballyPositioned { tabRects[index] = it.boundsInRoot() },
                 focusRequester = tabFocusRequesters.getOrNull(index),
                 onClick = { onSelect(tab) },
             )
@@ -922,39 +1037,103 @@ private fun HomeHeader(
             }
         }
     }
+    DuoSlidingIndicator(
+        bounds = tabRects[HomeTab.entries.indexOf(selected)],
+        containerOrigin = tabOrigin,
+        color = HomePink,
+        modifier = Modifier.align(Alignment.TopStart),
+        height = 2.dp,
+        horizontalInset = 4.dp,
+    )
+    }
 }
 
 @Composable
 private fun HomeTabItem(
     text: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     focusRequester: FocusRequester?,
     onClick: () -> Unit,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
+    val textColor by animateColorAsState(
+        targetValue = if (selected) HomePink else HomeSecondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "homeTabText",
+    )
+    val indicatorColor by animateColorAsState(
+        targetValue = if (selected) HomePink else Color.Transparent,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "homeTabIndicator",
+    )
+    val indicatorScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (selected) 1f else 0.5f,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "homeTabIndicatorScale",
+    )
     Column(
-        modifier = Modifier
+        modifier = modifier
             .height(42.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .duoFocusRing(RoundedCornerShape(4.dp))
-            .duoClickable(onClick = onClick)
-            .padding(horizontal = 2.dp),
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.Bottom,
     ) {
         Text(
             text = text,
-            color = if (selected) HomePink else HomeSecondary,
+            color = textColor,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
         )
-        Spacer(Modifier.height(3.dp))
-        Box(
-            Modifier
-                .width(16.dp)
-                .height(2.dp)
-                .clip(RoundedCornerShape(1.dp))
-                .background(if (selected) HomePink else Color.Transparent),
-        )
+    }
+}
+
+@Composable
+private fun HomeSkeletonGrid() {
+    val shimmer = rememberDuoShimmerProgress()
+    val base = HomeCardBg
+    val highlight = HomeSecondary.copy(alpha = 0.16f)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        repeat(3) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                repeat(3) {
+                    Column(Modifier.weight(1f)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f)
+                                .duoShimmer(shimmer, RoundedCornerShape(6.dp), base, highlight),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth(0.92f)
+                                .height(10.dp)
+                                .duoShimmer(shimmer, RoundedCornerShape(3.dp), base, highlight),
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth(0.55f)
+                                .height(8.dp)
+                                .duoShimmer(shimmer, RoundedCornerShape(3.dp), base, highlight),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1012,17 +1191,57 @@ private fun LiveSection(
             runCatching { areaFocus.requestPageFocus() }
         }
     }
-    // L2/R2 can select an area that is scrolled out of the chip row; keep the
-    // selected chip visible so the shortcut has visible feedback.
-    val areaRowState = rememberLazyListState()
-    LaunchedEffect(selectedAreaId, areas.size) {
-        val index = if (selectedAreaId == 0) {
-            0
-        } else {
-            areas.indexOfFirst { it.id == selectedAreaId } + 1
+    // Primary areas are text tabs with a sliding underline; the selected tab
+    // is brought into view when L2/R2 cycles. Secondary sub-areas live in a
+    // rounded capsule rail with a sliding selection pill.
+    val areaScrollState = rememberScrollState()
+    var areaOrigin by remember { mutableStateOf(Offset.Zero) }
+    val areaRects = remember { mutableStateMapOf<Int, Rect>() }
+    val areaLocalRects = remember { mutableStateMapOf<Int, Rect>() }
+    var areaViewportWidth by remember { mutableStateOf(0) }
+    val selectedAreaIndex = if (selectedAreaId == 0) {
+        0
+    } else {
+        areas.indexOfFirst { it.id == selectedAreaId }.let { if (it >= 0) it + 1 else 0 }
+    }
+    val edgeMarginPx = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.toPx() }
+    LaunchedEffect(selectedAreaIndex, areas.size, areaViewportWidth, areaLocalRects[selectedAreaIndex]) {
+        val rect = areaLocalRects[selectedAreaIndex] ?: return@LaunchedEffect
+        if (areaViewportWidth <= 0) return@LaunchedEffect
+        val current = areaScrollState.value.toFloat()
+        val target = when {
+            rect.left - edgeMarginPx < current -> (rect.left - edgeMarginPx).coerceAtLeast(0f)
+            rect.right + edgeMarginPx > current + areaViewportWidth ->
+                rect.right + edgeMarginPx - areaViewportWidth
+            else -> current
         }
-        if (selectedAreaId == 0 || index > 0) {
-            areaRowState.scrollToItem(index)
+        if (target != current) {
+            runCatching { areaScrollState.animateScrollTo(target.toInt()) }
+        }
+    }
+    val subAreaScrollState = rememberScrollState()
+    var subAreaOrigin by remember { mutableStateOf(Offset.Zero) }
+    val subAreaRects = remember { mutableStateMapOf<Int, Rect>() }
+    val subAreaLocalRects = remember { mutableStateMapOf<Int, Rect>() }
+    var subAreaViewportWidth by remember { mutableStateOf(0) }
+    val selectedSubAreaIndex = if (selectedSubAreaId == 0) {
+        0
+    } else {
+        subAreas.indexOfFirst { it.id.toIntOrNull() == selectedSubAreaId }
+            .let { if (it >= 0) it + 1 else 0 }
+    }
+    LaunchedEffect(selectedSubAreaIndex, subAreas.size, subAreaViewportWidth, subAreaLocalRects[selectedSubAreaIndex]) {
+        val rect = subAreaLocalRects[selectedSubAreaIndex] ?: return@LaunchedEffect
+        if (subAreaViewportWidth <= 0) return@LaunchedEffect
+        val current = subAreaScrollState.value.toFloat()
+        val target = when {
+            rect.left - edgeMarginPx < current -> (rect.left - edgeMarginPx).coerceAtLeast(0f)
+            rect.right + edgeMarginPx > current + subAreaViewportWidth ->
+                rect.right + edgeMarginPx - subAreaViewportWidth
+            else -> current
+        }
+        if (target != current) {
+            runCatching { subAreaScrollState.animateScrollTo(target.toInt()) }
         }
     }
     // Keep the grid at the top when the area changes; the old cards stay
@@ -1037,28 +1256,49 @@ private fun LiveSection(
         lastAreaKey = key
     }
     Column(Modifier.fillMaxSize()) {
-        LazyRow(
-            state = areaRowState,
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item(key = "live_area_all") {
-                LiveAreaChip(
-                    text = "推荐",
-                    selected = selectedAreaId == 0,
-                    focusRequester = areaFocus,
-                    downFocusRequester = areaDownFocus,
-                    onClick = { onAreaSelected(0) },
-                )
-            }
-            itemsIndexed(areas, key = { _, area -> area.id }) { index, area ->
-                LiveAreaChip(
-                    text = area.name,
-                    selected = selectedAreaId == area.id,
-                    focusRequester = areaFocusRequesters.getOrNull(index),
-                    downFocusRequester = areaDownFocus,
-                    onClick = { onAreaSelected(area.id) },
+        Box(Modifier.fillMaxWidth().height(42.dp)) {
+            Box(Modifier.fillMaxSize().onSizeChanged { areaViewportWidth = it.width }.horizontalScroll(areaScrollState)) {
+                Row(
+                    modifier = Modifier
+                        .height(42.dp)
+                        .onGloballyPositioned { areaOrigin = it.positionInRoot() }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    LivePrimaryTab(
+                        text = "推荐",
+                        selected = selectedAreaId == 0,
+                        focusRequester = areaFocus,
+                        downFocusRequester = areaDownFocus,
+                        modifier = Modifier.onGloballyPositioned {
+                            areaRects[0] = it.boundsInRoot()
+                            areaLocalRects[0] = it.boundsInParent()
+                        },
+                        onClick = { onAreaSelected(0) },
+                    )
+                    areas.forEachIndexed { index, area ->
+                        val tabIndex = index + 1
+                        LivePrimaryTab(
+                            text = area.name,
+                            selected = selectedAreaId == area.id,
+                            focusRequester = areaFocusRequesters.getOrNull(index),
+                            downFocusRequester = areaDownFocus,
+                            modifier = Modifier.onGloballyPositioned {
+                                areaRects[tabIndex] = it.boundsInRoot()
+                                areaLocalRects[tabIndex] = it.boundsInParent()
+                            },
+                            onClick = { onAreaSelected(area.id) },
+                        )
+                    }
+                }
+                DuoSlidingIndicator(
+                    bounds = areaRects[selectedAreaIndex],
+                    containerOrigin = areaOrigin,
+                    color = HomePink,
+                    modifier = Modifier.align(Alignment.TopStart),
+                    height = 2.dp,
+                    bottomInset = 0.dp,
                 )
             }
         }
@@ -1073,50 +1313,82 @@ private fun LiveSection(
                     .onFocusChanged { secondaryRowFocused = it.hasFocus }
             ) {
                 if (subAreas.isNotEmpty()) {
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(
-                            start = 12.dp,
-                            end = 12.dp,
-                            top = 8.dp,
-                            bottom = 8.dp,
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
-                        // The second level is deliberately smaller and labelled
-                        // so it cannot be mistaken for a duplicate of the
-                        // parent area row.
-                        item(key = "live_sub_area_label") {
-                            Text(
-                                text = "子分区",
-                                color = HomeSecondary.copy(alpha = 0.8f),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                        item(key = "live_sub_area_all") {
-                            LiveAreaChip(
-                                text = "全部",
-                                selected = selectedSubAreaId == 0,
-                                subtle = true,
-                                focusRequester = subAreaFocus,
-                                upFocusRequester = areaFocus,
-                                downFocusRequester = subAreaDownFocus,
-                                onClick = { onSubAreaSelected(0) },
-                            )
-                        }
-                        itemsIndexed(subAreas, key = { _, area -> area.id }) { index, area ->
-                            val areaId = area.id.toIntOrNull() ?: 0
-                            LiveAreaChip(
-                                text = area.name,
-                                selected = selectedSubAreaId == areaId,
-                                subtle = true,
-                                focusRequester = subAreaFocusRequesters.getOrNull(index),
-                                upFocusRequester = areaFocus,
-                                downFocusRequester = subAreaDownFocus,
-                                onClick = { onSubAreaSelected(areaId) },
-                            )
+                        DuoFilterRailSurface(Modifier.fillMaxWidth()) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .width(24.dp)
+                                    .height(34.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                DuoFilterLeadIcon()
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 24.dp)
+                                    .fillMaxSize()
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .onSizeChanged { subAreaViewportWidth = it.width }
+                                        .horizontalScroll(subAreaScrollState)
+                                ) {
+                                    DuoSlidingIndicator(
+                                        bounds = subAreaRects[selectedSubAreaIndex],
+                                        containerOrigin = subAreaOrigin,
+                                        color = HomePink.copy(alpha = 0.15f),
+                                        modifier = Modifier.align(Alignment.TopStart),
+                                        height = 24.dp,
+                                        horizontalInset = 0.dp,
+                                        bottomInset = 0.dp,
+                                        shape = RoundedCornerShape(50),
+                                        borderColor = HomePink.copy(alpha = 0.28f),
+                                        borderWidth = 1.dp,
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .height(34.dp)
+                                            .onGloballyPositioned { subAreaOrigin = it.positionInRoot() },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        LiveSubAreaChip(
+                                            text = "全部",
+                                            selected = selectedSubAreaId == 0,
+                                            focusRequester = subAreaFocus,
+                                            upFocusRequester = areaFocus,
+                                            downFocusRequester = subAreaDownFocus,
+                                            modifier = Modifier.onGloballyPositioned {
+                                                subAreaRects[0] = it.boundsInRoot()
+                                                subAreaLocalRects[0] = it.boundsInParent()
+                                            },
+                                            onClick = { onSubAreaSelected(0) },
+                                        )
+                                        subAreas.forEachIndexed { index, area ->
+                                            val areaId = area.id.toIntOrNull() ?: 0
+                                            val subIndex = index + 1
+                                            LiveSubAreaChip(
+                                                text = area.name,
+                                                selected = selectedSubAreaId == areaId,
+                                                focusRequester = subAreaFocusRequesters.getOrNull(index),
+                                                upFocusRequester = areaFocus,
+                                                downFocusRequester = subAreaDownFocus,
+                                                modifier = Modifier.onGloballyPositioned {
+                                                    subAreaRects[subIndex] = it.boundsInRoot()
+                                                    subAreaLocalRects[subIndex] = it.boundsInParent()
+                                                },
+                                                onClick = { onSubAreaSelected(areaId) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1137,6 +1409,10 @@ private fun LiveSection(
                 color = HomePink,
             )
         }
+        DuoAnimatedTabContent(
+            tabKey = "$selectedAreaId:$selectedSubAreaId",
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             state = gridState,
@@ -1205,22 +1481,71 @@ private fun LiveSection(
                 }
             }
         }
+        }
     }
 }
 
 @Composable
-private fun LiveAreaChip(
+private fun LivePrimaryTab(
     text: String,
     selected: Boolean,
-    subtle: Boolean = false,
+    focusRequester: FocusRequester? = null,
+    downFocusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val pressSource = remember { MutableInteractionSource() }
+    val tabText by animateColorAsState(
+        targetValue = if (selected) HomePink else HomeSecondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "livePrimaryText",
+    )
+    Box(
+        modifier = modifier
+            .height(34.dp)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .then(
+                if (downFocusRequester != null) {
+                    Modifier.focusProperties { down = downFocusRequester }
+                } else {
+                    Modifier
+                }
+            )
+            .duoFocusRing(RoundedCornerShape(6.dp))
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+            .padding(horizontal = 1.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = tabText,
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun LiveSubAreaChip(
+    text: String,
+    selected: Boolean,
     focusRequester: FocusRequester? = null,
     upFocusRequester: FocusRequester? = null,
     downFocusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(if (subtle) 9.dp else 14.dp)
+    val pressSource = remember { MutableInteractionSource() }
+    val chipText by animateColorAsState(
+        targetValue = if (selected) HomePink else HomeSecondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "liveSubAreaText",
+    )
     Box(
-        modifier = Modifier
+        modifier = modifier
+            .height(24.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .then(
                 if (upFocusRequester != null || downFocusRequester != null) {
@@ -1232,35 +1557,17 @@ private fun LiveAreaChip(
                     Modifier
                 }
             )
-            .duoFocusRing(shape)
-            .clip(shape)
-            .background(
-                if (selected) {
-                    HomePink.copy(alpha = if (subtle) 0.10f else 0.18f)
-                } else {
-                    DuoPalette.SurfaceHigh
-                }
-            )
-            .border(
-                width = 1.dp,
-                color = if (selected) {
-                    HomePink.copy(alpha = if (subtle) 0.5f else 0.8f)
-                } else {
-                    DuoPalette.Outline
-                },
-                shape = shape,
-            )
-            .duoClickable(onClick = onClick)
-            .padding(
-                horizontal = if (subtle) 9.dp else 12.dp,
-                vertical = if (subtle) 2.dp else 5.dp,
-            ),
+            .duoFocusRing(RoundedCornerShape(50))
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            color = if (selected) HomePink else HomeSecondary,
-            fontSize = if (subtle) 9.sp else 10.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            color = chipText,
+            fontSize = 10.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )
     }
@@ -1370,6 +1677,7 @@ private fun LiveRoomCard(
         .distinct()
         .joinToString(" · ")
     var focused by remember { mutableStateOf(false) }
+    val pressSource = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1385,13 +1693,14 @@ private fun LiveRoomCard(
                 focused = it.isFocused
                 onFocusChanged(it.hasFocus)
             }
-            .duoClickable(onClick = onClick)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(vertical = CardFocusClearance),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .duoFocusRing(shape, focused = focused)
+                .duoPressEffect(pressSource)
                 .clip(shape)
                 .background(HomeCardBg),
         ) {
@@ -1534,6 +1843,7 @@ private fun PgcSeasonCard(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val pressSource = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1542,13 +1852,14 @@ private fun PgcSeasonCard(
                 focused = it.isFocused
                 onFocusChanged(it.hasFocus)
             }
-            .duoClickable(onClick = onClick)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(vertical = CardFocusClearance),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .duoFocusRing(RoundedCornerShape(6.dp), focused = focused)
+                .duoPressEffect(pressSource)
                 .padding(2.dp),
         ) {
             Box(
@@ -1692,6 +2003,7 @@ private fun HomeVideoCard(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val pressSource = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1700,13 +2012,14 @@ private fun HomeVideoCard(
                 focused = it.isFocused
                 onFocusChanged(it.hasFocus)
             }
-            .duoClickable(onClick = onClick)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(vertical = CardFocusClearance),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .duoFocusRing(RoundedCornerShape(6.dp), focused = focused)
+                .duoPressEffect(pressSource)
                 .padding(2.dp),
         ) {
             Box(
@@ -1807,7 +2120,7 @@ private fun LiveRoomItem.toTopPreview(): TopPreviewUi {
             }
         },
         ownerLabel = "主播",
-        actionHint = "进入直播间 · A 返回",
+        actionHint = "进入直播间",
     )
 }
 

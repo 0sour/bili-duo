@@ -2,6 +2,15 @@
 
 package cn.xfangfang.biliduo.ui.live
 
+import androidx.compose.ui.graphics.graphicsLayer
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -140,6 +149,13 @@ import cn.xfangfang.biliduo.ui.duo.DuoTextFieldGate
 import cn.xfangfang.biliduo.ui.duo.rememberDuoTextFieldState
 import cn.xfangfang.biliduo.ui.duo.restoreDuoFocus
 import cn.xfangfang.biliduo.ui.duo.restoreDuoFocusNow
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabContent
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabColumn
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.player.PlayerController
 import cn.xfangfang.biliduo.ui.player.PlayerUiState
 import cn.xfangfang.biliduo.ui.player.PlayerViewModel
@@ -166,6 +182,14 @@ import cn.xfangfang.biliduo.util.fixPic
 import cn.xfangfang.biliduo.util.formatCount
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableStateMapOf
+import cn.xfangfang.biliduo.ui.duo.DuoSlidingIndicator
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 
 private val LocalLiveHud = staticCompositionLocalOf { false }
 
@@ -270,6 +294,7 @@ fun LiveConsoleScreen(
     }
 
     val playFocus = remember { FocusRequester() }
+    RegisterDuoPrimaryFocus("live_primary", playFocus)
     val refreshFocus = remember { FocusRequester() }
     val qualityFocus = remember { FocusRequester() }
     val volumeFocus = remember { FocusRequester() }
@@ -345,9 +370,10 @@ fun LiveConsoleScreen(
         selectedTab = (selectedTab + delta + 2) % 2
         keyboard?.hide()
         focusManager.clearFocus()
+        val epoch = DuoFocusController.interactionEpoch()
+        val target = tabFocus[selectedTab]
         scope.launch {
-            delay(80L)
-            runCatching { tabFocus[selectedTab].requestFocus() }
+            requestDuoFocusWhenReady(target, epoch, allowRailLocked = true, maxFrames = 4)
         }
     }
 
@@ -453,17 +479,27 @@ fun LiveConsoleScreen(
     }
 
     LaunchedEffect(focusEpoch) {
-        delay(150L)
         if (session.mode.value == DuoMode.PLAYER && overlay == null) {
-            if (runCatching { playFocus.requestFocus() }.isSuccess) {
+            if (requestDuoFocusWhenReady(
+                    playFocus,
+                    DuoFocusController.interactionEpoch(),
+                    allowRailLocked = true,
+                    maxFrames = 4,
+                )
+            ) {
                 initialFocusApplied = true
             }
         }
     }
     LaunchedEffect(playback.isActive) {
         if (!initialFocusApplied && playback.isActive) {
-            delay(150L)
-            if (runCatching { playFocus.requestFocus() }.isSuccess) {
+            if (requestDuoFocusWhenReady(
+                    playFocus,
+                    DuoFocusController.interactionEpoch(),
+                    allowRailLocked = true,
+                    maxFrames = 4,
+                )
+            ) {
                 initialFocusApplied = true
             }
         }
@@ -487,18 +523,19 @@ fun LiveConsoleScreen(
         observedOverlay = overlay
         when {
             overlay == DuoOverlay.QUALITY -> {
-                delay(140L)
-                runCatching {
-                    if (qualities.isEmpty()) {
-                        qualityCloseFocus.requestFocus()
-                    } else {
-                        qualityRowFocus.requestFocus()
-                    }
-                }
+                val target = if (qualities.isEmpty()) qualityCloseFocus else qualityRowFocus
+                requestDuoFocusWhenReady(
+                    target,
+                    DuoFocusController.interactionEpoch(),
+                    allowRailLocked = true,
+                )
             }
             overlay == DuoOverlay.LIVE_DANMAKU_SETTINGS -> {
-                delay(140L)
-                runCatching { danmakuSettingsFirstFocus.requestFocus() }
+                requestDuoFocusWhenReady(
+                    danmakuSettingsFirstFocus,
+                    DuoFocusController.interactionEpoch(),
+                    allowRailLocked = true,
+                )
             }
             previous == DuoOverlay.QUALITY && overlay == null -> {
                 restoreDuoFocus(qualityOpener ?: playFocus)
@@ -900,7 +937,7 @@ fun LiveConsoleScreen(
                     android.view.KeyEvent.KEYCODE_BUTTON_START,
                     android.view.KeyEvent.KEYCODE_MENU -> {
                         qualityOpener = null
-                        danmakuSettingsOpener = null
+                        danmakuSettingsOpener = if (singleScreen) null else danmakuSettingsFocus
                         session.openOverlay(DuoOverlay.LIVE_DANMAKU_SETTINGS)
                         true
                     }
@@ -985,7 +1022,11 @@ fun LiveConsoleScreen(
             }
         }
 
-        if (overlay == DuoOverlay.QUALITY) {
+        AnimatedVisibility(
+            visible = overlay == DuoOverlay.QUALITY,
+            enter = EnterTransition.None,
+            exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+        ) {
             LiveQualityOverlay(
                 qualities = qualities,
                 selectedQuality = selectedQuality,
@@ -1003,7 +1044,11 @@ fun LiveConsoleScreen(
             )
         }
 
-        if (overlay == DuoOverlay.VOLUME) {
+        AnimatedVisibility(
+            visible = overlay == DuoOverlay.VOLUME,
+            enter = EnterTransition.None,
+            exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+        ) {
             val volumeValues = listOf(0f, 0.25f, 0.5f, 0.75f, 1f)
             DuoChoiceOverlay(
                 request = DuoChoiceRequest(
@@ -1025,7 +1070,11 @@ fun LiveConsoleScreen(
             )
         }
 
-        if (overlay == DuoOverlay.LIVE_DANMAKU_SETTINGS) {
+        AnimatedVisibility(
+            visible = overlay == DuoOverlay.LIVE_DANMAKU_SETTINGS,
+            enter = EnterTransition.None,
+            exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+        ) {
             LiveDanmakuSettingsOverlay(
                 ui = ui,
                 firstFocus = danmakuSettingsFirstFocus,
@@ -1093,13 +1142,17 @@ private fun LiveLeftPane(
             .verticalScroll(rememberScrollState()),
     ) {
         Spacer(Modifier.height(12.dp))
+        val backPress = remember { MutableInteractionSource() }
+        val playPress = remember { MutableInteractionSource() }
+        val gearPress = remember { MutableInteractionSource() }
         Row(verticalAlignment = Alignment.Top) {
             Box(
                 modifier = Modifier
                     .size(24.dp)
                     .duoFocusRing(CircleShape)
+                    .duoPressEffect(backPress)
                     .clip(CircleShape)
-                    .duoClickable(onClick = onBack),
+                    .duoClickable(enabled = true, interactionSource = backPress, onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -1156,10 +1209,11 @@ private fun LiveLeftPane(
                     modifier = Modifier
                         .size(56.dp)
                         .duoFocusRing(CircleShape)
+                        .duoPressEffect(playPress)
                         .clip(CircleShape)
                         .background(LivePink)
                         .focusRequester(playFocus)
-                        .duoClickable { onTogglePlay() },
+                        .duoClickable(enabled = true, interactionSource = playPress) { onTogglePlay() },
                     contentAlignment = Alignment.Center,
                 ) {
                     if (isBuffering || ui.isLoading) {
@@ -1232,9 +1286,10 @@ private fun LiveLeftPane(
                                 down = tabFocus[selectedTab]
                             }
                             .duoFocusRing(RoundedCornerShape(6.dp))
+                            .duoPressEffect(gearPress)
                             .clip(RoundedCornerShape(6.dp))
                             .background(LiveSurfaceHigh)
-                            .duoClickable(onClick = onDanmakuSettings),
+                            .duoClickable(enabled = true, interactionSource = gearPress, onClick = onDanmakuSettings),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -1337,6 +1392,8 @@ private fun RowScope.LiveRightPane(
     onMenuClick: (() -> Unit)? = null,
 ) {
     val tabUp = Modifier.focusProperties { up = playFocus }
+    val tabRects = remember { mutableStateMapOf<Int, Rect>() }
+    var tabOrigin by remember { mutableStateOf(Offset.Zero) }
     Column(
         modifier = Modifier
             .weight(1f)
@@ -1352,6 +1409,7 @@ private fun RowScope.LiveRightPane(
                 else Modifier.border(1.dp, LiveDivider, RoundedCornerShape(12.dp))
             ),
     ) {
+        Box(Modifier.fillMaxWidth().onGloballyPositioned { tabOrigin = it.positionInRoot() }) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1368,7 +1426,7 @@ private fun RowScope.LiveRightPane(
                 text = "直播评论",
                 count = unread,
                 selected = selectedTab == CHAT_TAB,
-                modifier = tabUp,
+                modifier = tabUp.onGloballyPositioned { tabRects[CHAT_TAB] = it.boundsInRoot() },
                 focusRequester = tabFocus[CHAT_TAB],
                 onClick = { onTab(CHAT_TAB) },
             )
@@ -1379,15 +1437,26 @@ private fun RowScope.LiveRightPane(
                 LiveTab(
                     text = "直播信息",
                     selected = selectedTab == INFO_TAB,
-                    modifier = tabUp,
+                    modifier = tabUp.onGloballyPositioned { tabRects[INFO_TAB] = it.boundsInRoot() },
                     focusRequester = tabFocus[INFO_TAB],
                     onClick = { onTab(INFO_TAB) },
                 )
             }
         }
+        DuoSlidingIndicator(
+            bounds = tabRects[selectedTab],
+            containerOrigin = tabOrigin,
+            color = LivePink,
+            modifier = Modifier.align(Alignment.TopStart),
+            height = 2.5.dp,
+        )
+        }
         Box(Modifier.fillMaxWidth().height(1.dp).background(LiveDivider))
 
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        DuoAnimatedTabContent(
+            tabKey = if (singleScreen) "chat" else selectedTab,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
             if (singleScreen) {
                 // Single-screen keeps the info column on the left, so the right
                 // pane always shows chat.
@@ -2147,13 +2216,30 @@ private fun LiveTab(
     focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
+    val tabText by animateColorAsState(
+        targetValue = if (selected) LiveText else LiveTextSecondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "liveTabText",
+    )
+    val tabLine by animateColorAsState(
+        targetValue = if (selected) LivePink else Color.Transparent,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "liveTabLine",
+    )
+    val tabLineScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (selected) 1f else 0.35f,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "liveTabLineScale",
+    )
     Column(
         modifier = modifier
             .fillMaxHeight()
             .width(IntrinsicSize.Max)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .duoFocusRing(RoundedCornerShape(4.dp))
-            .duoClickable(onClick = onClick),
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Bottom,
     ) {
@@ -2161,7 +2247,7 @@ private fun LiveTab(
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 text = text,
-                color = if (selected) LiveText else LiveTextSecondary,
+                color = tabText,
                 fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             )
@@ -2174,14 +2260,7 @@ private fun LiveTab(
                 )
             }
         }
-        Spacer(Modifier.height(5.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(2.5.dp)
-                .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
-                .background(if (selected) LivePink else Color.Transparent),
-        )
+        Spacer(Modifier.height(7.5.dp))
     }
 }
 
@@ -2193,14 +2272,16 @@ private fun LiveTransportButton(
     focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .size(40.dp)
             .duoFocusRing(CircleShape)
+            .duoPressEffect(pressSource, enabled)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .clip(CircleShape)
             .background(LiveSurfaceHigh)
-            .duoClickable(enabled = enabled, onClick = onClick),
+            .duoClickable(enabled = enabled, interactionSource = pressSource, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -2219,13 +2300,15 @@ private fun LiveChip(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(6.dp)
+    val pressSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .height(26.dp)
             .duoFocusRing(shape)
+            .duoPressEffect(pressSource)
             .clip(shape)
             .background(LiveSurfaceHigh)
-            .duoClickable(onClick = onClick)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -2378,10 +2461,11 @@ private fun LiveDanmakuSettingsOverlay(
         LocalDuoChoiceController provides choiceController,
         LocalLiveHud provides hudStyle,
     ) {
+    val enterProgress = cn.xfangfang.biliduo.ui.duo.rememberDuoEnterProgress()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = if (hudStyle) 0.42f else 0.72f))
+            .background(Color.Black.copy(alpha = (if (hudStyle) 0.42f else 0.72f) * enterProgress))
             .pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }) },
         contentAlignment = Alignment.Center,
     ) {
@@ -2389,6 +2473,11 @@ private fun LiveDanmakuSettingsOverlay(
             modifier = Modifier
                 .widthIn(min = 300.dp, max = 380.dp)
                 .heightIn(max = 400.dp)
+                .graphicsLayer {
+                    alpha = enterProgress
+                    scaleX = 0.96f + 0.04f * enterProgress
+                    scaleY = 0.96f + 0.04f * enterProgress
+                }
                 .clip(RoundedCornerShape(10.dp))
                 .background(LiveSurface)
                 .pointerInput(Unit) { detectTapGestures(onTap = {}) }
@@ -2547,10 +2636,11 @@ private fun LiveQualityOverlay(
     onSelect: (QualityOption) -> Unit,
 ) {
     CompositionLocalProvider(LocalLiveHud provides hudStyle) {
+    val enterProgress = cn.xfangfang.biliduo.ui.duo.rememberDuoEnterProgress()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = if (hudStyle) 0.42f else 0.72f))
+            .background(Color.Black.copy(alpha = (if (hudStyle) 0.42f else 0.72f) * enterProgress))
             .pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }) },
         contentAlignment = Alignment.Center,
     ) {
@@ -2558,6 +2648,11 @@ private fun LiveQualityOverlay(
             modifier = Modifier
                 .widthIn(min = 300.dp, max = 380.dp)
                 .heightIn(max = 360.dp)
+                .graphicsLayer {
+                    alpha = enterProgress
+                    scaleX = 0.96f + 0.04f * enterProgress
+                    scaleY = 0.96f + 0.04f * enterProgress
+                }
                 .clip(RoundedCornerShape(10.dp))
                 .background(LiveSurface)
                 .pointerInput(Unit) { detectTapGestures(onTap = {}) }

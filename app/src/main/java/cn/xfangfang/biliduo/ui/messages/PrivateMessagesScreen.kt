@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package cn.xfangfang.biliduo.ui.messages
 
@@ -29,14 +29,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,10 +55,16 @@ import cn.xfangfang.biliduo.ui.common.DuoPalette
 import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoPageFocusGate
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.top.TopAmbientUi
 import cn.xfangfang.biliduo.ui.top.TopGlyph
 import cn.xfangfang.biliduo.util.fixPic
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
 
 @Composable
 fun PrivateMessagesScreen(
@@ -73,6 +82,14 @@ fun PrivateMessagesScreen(
     val refreshFocus = remember { FocusRequester() }
     val footerFocus = remember { FocusRequester() }
     var contentFocusWanted by remember { mutableStateOf(true) }
+    var refreshEpoch by remember { mutableLongStateOf(-1L) }
+    val entryEpoch = remember { DuoFocusController.interactionEpoch() }
+    var lastFocusedKey by rememberSaveable { mutableStateOf<Long?>(null) }
+    val itemFocuses = remember { mutableMapOf<Long, FocusRequester>() }
+    RegisterDuoPrimaryFocus(
+        "private_messages_primary",
+        if (ui.sessions.isNotEmpty()) firstRowFocus else refreshFocus,
+    )
 
     LaunchedEffect(loggedIn) {
         if (loggedIn) viewModel.loadSessions()
@@ -91,16 +108,38 @@ fun PrivateMessagesScreen(
         onDispose { onFocusCleared() }
     }
     LaunchedEffect(loggedIn, ui.isLoading, ui.sessions.size, ui.error) {
+        if (DuoPageFocusGate.railLocked) {
+            contentFocusWanted = false
+            return@LaunchedEffect
+        }
+        val epoch = if (refreshEpoch >= 0L) refreshEpoch else entryEpoch
         if (!loggedIn) {
-            delay(80)
-            runCatching { refreshFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(refreshFocus, epoch)
             return@LaunchedEffect
         }
         if (ui.isLoading) return@LaunchedEffect
-        delay(80)
-        if (ui.sessions.isNotEmpty() && contentFocusWanted) {
-            contentFocusWanted = false
-            runCatching { firstRowFocus.requestPageFocus() }
+        if (ui.sessions.isNotEmpty()) {
+            if (contentFocusWanted) {
+                contentFocusWanted = false
+                refreshEpoch = -1L
+                val savedKey = lastFocusedKey
+                val savedIndex = if (savedKey != null && !DuoPageFocusGate.railLocked) {
+                    ui.sessions.indexOfFirst { it.talkerId == savedKey }
+                } else {
+                    -1
+                }
+                if (savedIndex >= 0) {
+                    val target = if (savedIndex == 0) firstRowFocus
+                    else itemFocuses.getOrPut(savedKey!!) { FocusRequester() }
+                    androidx.compose.runtime.withFrameNanos { }
+                    runCatching { listState.scrollToItem(savedIndex) }
+                    requestDuoFocusWhenReady(target, epoch, maxFrames = 4)
+                } else {
+                    requestDuoFocusWhenReady(firstRowFocus, epoch)
+                }
+            }
+        } else if (ui.error != null) {
+            requestDuoFocusWhenReady(refreshFocus, epoch)
         }
     }
 
@@ -114,6 +153,7 @@ fun PrivateMessagesScreen(
                     contentDescription = "刷新",
                     onClick = {
                         contentFocusWanted = true
+                        refreshEpoch = DuoFocusController.interactionEpoch()
                         viewModel.loadSessions()
                     },
                     modifier = Modifier.focusRequester(refreshFocus),
@@ -158,23 +198,29 @@ fun PrivateMessagesScreen(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             ) {
                 itemsIndexed(ui.sessions, key = { _, item -> item.talkerId }) { index, session ->
+                    Box(modifier = Modifier.animateItemPlacement()) {
                     ChatSessionRow(
                         session = session,
-                        focusRequester = if (index == 0) firstRowFocus else null,
+                        focusRequester = if (index == 0) firstRowFocus
+                        else itemFocuses.getOrPut(session.talkerId) { FocusRequester() },
                         onClick = { onOpenChat(session.talkerId, session.title) },
+                        onFocused = { lastFocusedKey = session.talkerId },
                     )
+                    }
                 }
                 if (ui.hasMore) {
                     item(key = "sessions_more") {
+                        val footerPress = remember { MutableInteractionSource() }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 7.dp)
                                 .duoFocusRing(RoundedCornerShape(8.dp))
+                                .duoPressEffect(footerPress)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(DuoPalette.Surface)
                                 .focusRequester(footerFocus)
-                                .duoClickable { viewModel.loadSessions(reset = false) }
+                                .duoClickable(enabled = true, interactionSource = footerPress) { viewModel.loadSessions(reset = false) }
                                 .padding(vertical = 10.dp),
                             horizontalArrangement = Arrangement.Center,
                         ) {
@@ -196,7 +242,9 @@ private fun ChatSessionRow(
     session: ChatSessionUi,
     focusRequester: FocusRequester?,
     onClick: () -> Unit,
+    onFocused: () -> Unit = {},
 ) {
+    val pressSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -205,7 +253,9 @@ private fun ChatSessionRow(
             .clip(RoundedCornerShape(8.dp))
             .background(DuoPalette.Surface)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .duoClickable(onClick = onClick)
+            .onFocusChanged { if (it.isFocused) onFocused() }
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

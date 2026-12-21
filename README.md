@@ -10,31 +10,32 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.0--rc72-FB7299">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.0--rc73-FB7299">
   <img alt="status" src="https://img.shields.io/badge/status-test%20build-orange">
   <img alt="Android" src="https://img.shields.io/badge/Android-24%2B-3DDC84?logo=android&logoColor=white">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-1.9.23-7F52FF?logo=kotlin&logoColor=white">
   <img alt="Compose" src="https://img.shields.io/badge/Jetpack%20Compose-2024.04-4285F4?logo=jetpackcompose&logoColor=white">
   <img alt="Media3" src="https://img.shields.io/badge/Media3-1.4.1-FF6D00">
-  <img alt="tests" src="https://img.shields.io/badge/tests-371%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/tests-373%20passing-brightgreen">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
 </p>
 
 上屏只负责视频画面，下屏用一块 `Presentation` 承载完整 UI；手柄和触摸共用同一棵
 Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，也没有上屏 OSD。
 
-> 当前版本：**0.2.0-rc72**（versionCode 75，第十四版测试版）
-> 下载：https://github.com/0sour/bili-duo/releases/tag/v0.2.0-rc72
+> 当前版本：**0.2.0-rc73**（versionCode 93，第十五版测试版）
+> 下载：https://github.com/0sour/bili-duo/releases/tag/v0.2.0-rc73
 > 国内下载站：https://bili-duo.sourden.xyz/
-> 状态：功能完整的 **测试版**，371 个单元测试通过。rc72 合并 rc71 的海外
-> DASH/直播容灾与 rc72 的弹幕同步修复：90/120Hz 高刷屏上弹幕时钟不再跑快，
-> 暂停、拖动进度、L2/R2 快退快进和 1.25x/1.5x 后不会整批重滚或与画面错位；
-> 慢帧/掉帧不再重复计时。普通视频 DASH 改用 SegmentBase 内存 MPD + 精确
-> Range，直播增加多格式/多 CDN 候选并快速切换；主评论和楼中楼长回复按实际
-> 排版显示「展开全文/收起」；补齐 Android 7.x 的密码登录与下屏启动兼容。
-> rc67 的私信只读、播放器截图、PGC 大会员引导，以及 rc65 的单屏模式、
-> rc64 的消息中心/新番时间表、rc63 的 DFM 弹幕引擎和 rc50–rc66 的上下屏
-> 交换、番剧/影视索引、音轨/HDR/4K、追番追剧、视频合集与弹幕过滤继续保留。
+> 状态：功能完整的 **测试版**，373 个单元测试通过。rc73 是一次全局交互升级：
+> 统一全站焦点/选中规则与动画（页面、标签、筛选、弹窗、返回、删除、加载/空错态）；
+> 新增三档手柄风格 Xbox / Retro / DS，提示固定为实体印字 B 确认 / A 返回 /
+> Y 刷新 / X 未绑定，Sony 外接手柄按设备跳过 Retro 交换并把模拟扳机轴转换为
+> L2/R2；全站标签与二级筛选重做为「一级下划线标签 + 二级胶囊轨道」，覆盖直播
+> 分区/子分区、动态 UP 主、首页排行、下载、消息、搜索、PGC 索引、UP 空间、
+> 追番追剧和播放页设置；新增删除行高度折叠、列表位移、浮层退场、进度条插值等动效。
+> rc72 的高刷弹幕时钟修复、海外 DASH/直播容灾与长回复展开，以及 rc67 的私信只读、
+> 播放器截图、PGC 大会员引导、rc65 单屏模式、rc64 消息中心/新番时间表、rc63 DFM
+> 弹幕引擎和 rc50–rc66 的既有功能继续保留。
 
 ## 界面预览
 
@@ -70,12 +71,15 @@ Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，
   以指定布局直接启动并记住选择；从下屏 launcher 启动会自动 re-home 到上屏双屏布局。
 - **单焦点模型**：`BROWSE / PLAYER / OVERLAY` 三种状态，不再有
   `TOP_PLAYER ↔ BOTTOM_UI` 双模式和 Y 键切换。
-- **键位**：屏幕提示使用实体丝印并按当前手柄风格显示。Xbox 下 **B 确认 / A 逐级
-  返回 / Y 刷新·弹幕·点赞**；Retro 下 **A 确认 / B 返回 / X 刷新·弹幕·点赞**。
-  D-pad 移动焦点，START 弹幕/字幕设置，LB/RB 切换右栏 tab。进度条可聚焦，
-  左右键 ±10s。
-- **手柄风格**：设置 → 手柄可选 **Xbox / Retro**。实体位置功能不变；Retro 固件
-  输出的 A/B、X/Y 会在 `InputRouter` 中归一化。首次启动可选择，可跳过（默认 Xbox）。
+- **键位**：Xbox/Retro 下屏幕提示始终按实体按键印字显示：**B 确认 / A 逐级返回 /
+  Y 刷新·弹幕·点赞 / X 未绑定**，不随 Xbox/Retro 手柄风格变化；DS 模式显示索尼
+  **✕ 确认 / ○ 返回 / □ 刷新 / △ 未绑定**。全局底栏统一显示键帽样式提示。D-pad
+  移动焦点，START 弹幕/字幕设置，L1/R1 切换右栏 tab。进度条可聚焦，左右键 ±10s。
+- **手柄风格**：设置 → 手柄可选 **Xbox / Retro / DS**。Xbox / Retro 用于 RP Duo
+  内置手柄（仅匹配系统键码映射；Retro 固件输出的 A/B、X/Y 在 `InputRouter` 归一化）；
+  DS 用于外接索尼 DualSense / DS4。按键归一是**按设备**的：索尼（vendor 0x054C）
+  与外接 Xbox（0x045E）始终使用标准映射，不会被 Retro 交换；DS 扳机模拟轴会转换为
+  L2/R2 键事件。首次启动可选择，可跳过（默认 Xbox）。
 - **亮暗色**：设置 → 外观可选 **日出日落 / 跟随系统 / 不自动切换**，侧栏左下角
   可手动快捷切换。上下双屏一起换色；上屏播放留边、视频画面、弹幕和字幕保持黑色，
   其余上屏场景走亮色。焦点环亮色为墨环 + 白分隔。
@@ -126,7 +130,7 @@ Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，
 - **动态**：关注动态流、全部/视频/图文筛选、UP 主筛选、视频直达播放、图文详情/
   画册/纯文字阅读，上屏同步只读场景；画册长图自动适应屏幕宽度、最高 8x 缩放，
   缩放/位置实时同步到上屏，全屏图使用 1600w 原图；卡片头部显示点赞状态与数量，
-  B/触摸可点赞，动作键（Xbox Y / Retro X）直接点赞/取消（优化请求、失败回滚）；
+  B/触摸可点赞，实体左侧 Y（动作键）直接点赞/取消（优化请求、失败回滚）；
   转发/发布仍只读。
 - **账号**：扫码 / 短信 / 密码三 tab 登录，二维码倒计时、B 刷新、极验 WebView；
   个人中心、历史、收藏、关注、下载、设置等二级页均为深色手柄 UI。个人页
@@ -382,6 +386,15 @@ Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，
     与双屏不显示。播放器增加音频焦点、DASH 备份 CDN 轮换、下载 Range/最终
     大小校验与多段 durl 明确失败、直播重连指数退避 + host 轮换。356 单测
     通过；rc70 release 可覆盖安装 rc67（同 release key）。
+  - rc73 第十五版测试版（交互/动效/手柄大改）：统一全站焦点与选中规则（显式主焦点、
+    标签/筛选/弹窗/返回/删除/加载空错态最终落点、触摸聚焦、同步焦点恢复）；全站动效
+    （按压/选中过渡、标签内容 160ms 淡入 + 8dp、滑动下划线/胶囊、删除行 160ms 折叠、
+    列表位移、浮层淡出、进度条 250ms、骨架扫光、上屏场景淡入、reduce-motion）；手柄
+    提示固定实体印字，新增 DS 模式与三档 Xbox/Retro/DS，按设备跳过 Retro 交换，Sony
+    模拟扳机轴转 L2/R2；标签与二级筛选重做（直播分区/子分区、动态 UP 主、首页排行、
+    下载、消息、搜索类型/排序、PGC 索引、UP 空间、追番追剧、播放页 START 与评论
+    热门/最新）；修复滑动指示器偏移；373 单测通过；rc73 release 可覆盖安装 rc72
+    （同 release key）。
   - rc72 第十四版测试版（修复版）：修复 90/120Hz 高刷屏弹幕时钟跑快导致的
     整批重弹、左侧闪回和与画面错位；暂停/继续、拖动进度、L2/R2 快退快进、
     1.25x/1.5x 后继续保持同步；慢帧/掉帧不再重复计时。合并 rc71 的海外播放

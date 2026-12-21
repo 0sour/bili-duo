@@ -1,5 +1,11 @@
 package cn.xfangfang.biliduo.ui.pgc
 
+import androidx.compose.ui.graphics.graphicsLayer
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -38,11 +44,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import cn.xfangfang.biliduo.data.local.GamepadLabels
 import cn.xfangfang.biliduo.data.local.GamepadStyleStore
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +89,12 @@ import cn.xfangfang.biliduo.ui.duo.duoGridVertical
 import cn.xfangfang.biliduo.ui.duo.duoTabCycling
 import cn.xfangfang.biliduo.ui.duo.rememberGridFocusNavigator
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoPageFocusGate
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.duo.restoreDuoFocus
 import cn.xfangfang.biliduo.ui.duo.restoreDuoFocusNow
 import cn.xfangfang.biliduo.ui.top.TopAmbientUi
@@ -88,6 +103,16 @@ import cn.xfangfang.biliduo.ui.top.TopPreviewUi
 import cn.xfangfang.biliduo.util.fixPic
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableStateMapOf
+import cn.xfangfang.biliduo.ui.duo.DuoSlidingIndicator
+import cn.xfangfang.biliduo.ui.duo.DuoFilterRailSurface
+import cn.xfangfang.biliduo.ui.duo.DuoFilterLeadIcon
 
 private val FilterPriority = listOf(
     "area",
@@ -114,6 +139,7 @@ fun PgcIndexScreen(
     viewModel: PgcIndexViewModel = viewModel(),
 ) {
     val ui by viewModel.uiState.collectAsState()
+    val gamepadStyle by GamepadStyleStore.style.collectAsState()
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
     val firstItemFocus = remember { FocusRequester() }
@@ -128,18 +154,33 @@ fun PgcIndexScreen(
         List(visibleFilters.size) { FocusRequester() }
     }
     val orderFocus = remember { FocusRequester() }
-    var pendingContentFocus by remember { mutableStateOf(false) }
+    var pendingTypeFocus by remember { mutableStateOf(false) }
+    var pendingTypeEpoch by remember { mutableLongStateOf(-1L) }
     var initialFocusDone by remember { mutableStateOf(false) }
+    var lastFocusedKey by rememberSaveable { mutableStateOf<Long?>(null) }
     var pickerField by remember { mutableStateOf<String?>(null) }
     var pickerReturnFocus by remember { mutableStateOf<FocusRequester?>(null) }
+    val entryEpoch = remember { DuoFocusController.interactionEpoch() }
+    RegisterDuoPrimaryFocus(
+        "pgc_index_primary",
+        if (ui.items.isNotEmpty()) firstItemFocus else retryFocus,
+    )
 
     LaunchedEffect(initialType) { viewModel.start(initialType) }
 
     LaunchedEffect(ui.items.size, ui.isLoading, ui.error) {
         if (initialFocusDone || ui.items.isEmpty() || ui.isLoading) return@LaunchedEffect
         initialFocusDone = true
-        delay(80)
-        runCatching { firstItemFocus.requestPageFocus() }
+        val savedIndex = if (!DuoPageFocusGate.railLocked) {
+            lastFocusedKey?.let { key -> ui.items.indexOfFirst { it.seasonId == key } } ?: -1
+        } else {
+            -1
+        }
+        if (savedIndex > 0) {
+            navigator.focus(savedIndex, ui.items.size)
+        } else {
+            requestDuoFocusWhenReady(firstItemFocus, entryEpoch)
+        }
     }
 
     LaunchedEffect(ui.selectedType) {
@@ -147,7 +188,7 @@ fun PgcIndexScreen(
             TopAmbientUi(
                 eyebrow = "PGC INDEX / 番剧影视索引",
                 title = "${ui.selectedType.label}索引",
-                subtitle = "按地区、风格、年份筛选，A 进入剧集。",
+                subtitle = "按地区、风格、年份筛选，${gamepadStyle.confirmLabel} 进入剧集。",
                 glyph = if (ui.selectedType == PgcIndexType.ANIME) {
                     TopGlyph.BANGUMI
                 } else {
@@ -160,34 +201,23 @@ fun PgcIndexScreen(
 
     LaunchedEffect(ui.error, ui.items.size, ui.isLoading) {
         if (ui.error != null && ui.items.isEmpty() && !ui.isLoading) {
-            delay(80)
-            runCatching { retryFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(retryFocus, entryEpoch)
         }
         if (ui.items.isEmpty()) onFocusCleared()
     }
 
-    // L1/R1 switches the index kind and, like other tabs, lands on the first
-    // card once the new page has loaded.
-    LaunchedEffect(
-        pendingContentFocus,
-        ui.selectedType,
-        ui.items.size,
-        ui.isLoading,
-        ui.error,
-    ) {
-        if (!pendingContentFocus) return@LaunchedEffect
-        when {
-            ui.items.isNotEmpty() && !ui.isLoading -> {
-                delay(80)
-                runCatching { firstItemFocus.requestPageFocus() }
-                pendingContentFocus = false
-            }
-            ui.error != null && !ui.isLoading -> {
-                delay(80)
-                runCatching { retryFocus.requestPageFocus() }
-                pendingContentFocus = false
-            }
+    // L1/R1 switches the index kind; as a chip row it keeps focus on the
+    // newly selected type chip. The user presses Down to enter the grid.
+    LaunchedEffect(pendingTypeFocus, ui.selectedType) {
+        if (!pendingTypeFocus) return@LaunchedEffect
+        val epoch = if (pendingTypeEpoch >= 0L) {
+            pendingTypeEpoch
+        } else {
+            DuoFocusController.interactionEpoch()
         }
+        requestDuoFocusWhenReady(typeFocuses.getOrNull(ui.selectedType.ordinal), epoch)
+        pendingTypeFocus = false
+        pendingTypeEpoch = -1L
     }
 
     val lastVisible by remember {
@@ -202,7 +232,8 @@ fun PgcIndexScreen(
     fun cycleType(delta: Int) {
         val entries = PgcIndexType.entries
         val next = entries[(ui.selectedType.ordinal + delta + entries.size) % entries.size]
-        pendingContentFocus = true
+        pendingTypeFocus = true
+        pendingTypeEpoch = DuoFocusController.interactionEpoch()
         initialFocusDone = true
         viewModel.selectType(next)
     }
@@ -282,122 +313,156 @@ fun PgcIndexScreen(
                 },
             )
 
-            Row(
-                modifier = Modifier
+            val typeRects = remember { mutableStateMapOf<Int, Rect>() }
+            var typeOrigin by remember { mutableStateOf(Offset.Zero) }
+            val selectedTypeIndex = ui.selectedType.ordinal
+            Box(
+                Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .height(42.dp)
+                    .padding(horizontal = 10.dp)
+                    .onGloballyPositioned { typeOrigin = it.positionInRoot() }
             ) {
-                PgcIndexType.entries.forEach { type ->
-                    IndexChip(
-                        text = type.label,
-                        selected = type == ui.selectedType,
-                        focusRequester = typeFocuses[type.ordinal],
-                        modifier = Modifier.onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            when (event.key) {
-                                Key.DirectionUp -> {
-                                    runCatching { backFocus.requestPageFocus() }
-                                    true
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    PgcIndexType.entries.forEach { type ->
+                        val tabText by animateColorAsState(
+                            targetValue = if (type == ui.selectedType) DuoPalette.Pink else DuoPalette.Secondary,
+                            animationSpec = tween(DuoMotion.STATE_MS),
+                            label = "pgcTypeText",
+                        )
+                        val pressSource = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .height(34.dp)
+                                .focusRequester(typeFocuses[type.ordinal])
+                                .onGloballyPositioned { typeRects[type.ordinal] = it.boundsInRoot() }
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                    when (event.key) {
+                                        Key.DirectionUp -> {
+                                            runCatching { backFocus.requestPageFocus() }
+                                            true
+                                        }
+                                        Key.DirectionDown -> {
+                                            if (!focusFilters()) focusGrid()
+                                            true
+                                        }
+                                        else -> false
+                                    }
                                 }
-                                Key.DirectionDown -> {
-                                    if (!focusFilters()) focusGrid()
-                                    true
+                                .duoFocusRing(RoundedCornerShape(6.dp))
+                                .duoPressEffect(pressSource)
+                                .duoClickable(enabled = true, interactionSource = pressSource) {
+                                    initialFocusDone = true
+                                    pendingTypeFocus = false
+                                    viewModel.selectType(type)
                                 }
-                                else -> false
-                            }
-                        },
-                        onClick = {
-                            initialFocusDone = true
-                            viewModel.selectType(type)
-                        },
-                    )
+                                .padding(horizontal = 1.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = type.label,
+                                color = tabText,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (type == ui.selectedType) FontWeight.SemiBold else FontWeight.Medium,
+                            )
+                        }
+                    }
                 }
+                DuoSlidingIndicator(
+                    bounds = typeRects[selectedTypeIndex],
+                    containerOrigin = typeOrigin,
+                    color = DuoPalette.Pink,
+                    modifier = Modifier.align(Alignment.TopStart),
+                    height = 2.dp,
+                    bottomInset = 0.dp,
+                )
             }
 
-            Row(
-                modifier = Modifier
+            Box(
+                Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
             ) {
-                visibleFilters.forEachIndexed { index, filter ->
-                    val keyword = ui.selectedFilters[filter.field].orEmpty()
-                    val valueName = filter.values.orEmpty()
-                        .firstOrNull { it.keyword == keyword }?.name.orEmpty()
-                    val label = if (keyword == "-1" || keyword.isBlank()) {
-                        filter.name
-                    } else {
-                        "${filter.name}·$valueName"
-                    }
-                    val focus = filterFocuses[index]
-                    IndexChip(
-                        text = label,
-                        selected = keyword != "-1" && keyword.isNotBlank(),
-                        focusRequester = focus,
+                DuoFilterRailSurface(Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier.align(Alignment.CenterStart).width(24.dp).height(34.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { DuoFilterLeadIcon() }
+                    Row(
                         modifier = Modifier
-                            .focusProperties {
-                                up = typeFocuses[ui.selectedType.ordinal]
+                            .padding(start = 24.dp)
+                            .fillMaxSize()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        visibleFilters.forEachIndexed { index, filter ->
+                            val keyword = ui.selectedFilters[filter.field].orEmpty()
+                            val valueName = filter.values.orEmpty()
+                                .firstOrNull { it.keyword == keyword }?.name.orEmpty()
+                            val label = if (keyword == "-1" || keyword.isBlank()) {
+                                filter.name
+                            } else {
+                                "${filter.name}·$valueName"
                             }
-                            .onPreviewKeyEvent { event ->
-                                if (event.type != KeyEventType.KeyDown) {
-                                    return@onPreviewKeyEvent false
-                                }
-                                when (event.key) {
-                                    Key.DirectionDown -> {
-                                        focusGrid()
-                                        true
-                                    }
-                                    else -> false
-                                }
+                            val focus = filterFocuses[index]
+                            IndexChip(
+                                text = label,
+                                selected = keyword != "-1" && keyword.isNotBlank(),
+                                focusRequester = focus,
+                                modifier = Modifier
+                                    .focusProperties { up = typeFocuses[ui.selectedType.ordinal] }
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                        when (event.key) {
+                                            Key.DirectionDown -> {
+                                                focusGrid()
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    },
+                                onClick = {
+                                    initialFocusDone = true
+                                    pickerReturnFocus = focus
+                                    pickerField = filter.field
+                                },
+                            )
+                        }
+                        val orderName = ui.orders
+                            .firstOrNull { it.field == ui.selectedOrder }?.name.orEmpty()
+                        IndexChip(
+                            text = if (ui.selectedOrder == "0" || orderName.isBlank()) {
+                                "排序"
+                            } else {
+                                "排序·$orderName"
                             },
-                        onClick = {
-                            initialFocusDone = true
-                            pickerReturnFocus = focus
-                            pickerField = filter.field
-                        },
-                    )
-                }
-                val orderName = ui.orders
-                    .firstOrNull { it.field == ui.selectedOrder }?.name.orEmpty()
-                IndexChip(
-                    text = if (ui.selectedOrder == "0" || orderName.isBlank()) {
-                        "排序"
-                    } else {
-                        "排序·$orderName"
-                    },
-                    selected = ui.selectedOrder != "0",
-                    focusRequester = orderFocus,
-                    modifier = Modifier
-                        .focusProperties { up = typeFocuses[ui.selectedType.ordinal] }
-                        .onPreviewKeyEvent { event ->
-                            if (event.type != KeyEventType.KeyDown) {
-                                return@onPreviewKeyEvent false
-                            }
-                            when (event.key) {
-                                Key.DirectionDown -> {
-                                    focusGrid()
-                                    true
-                                }
-                                else -> false
-                            }
-                        },
-                    onClick = {
-                        initialFocusDone = true
-                        pickerReturnFocus = orderFocus
-                        pickerField = ORDER_FIELD
-                    },
-                )
-                if (ui.isLoading && ui.items.isNotEmpty()) {
-                    Spacer(Modifier.width(2.dp))
-                    CircularProgressIndicator(
-                        color = DuoPalette.Pink,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(14.dp),
-                    )
+                            selected = ui.selectedOrder != "0",
+                            focusRequester = orderFocus,
+                            modifier = Modifier
+                                .focusProperties { up = typeFocuses[ui.selectedType.ordinal] }
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                    when (event.key) {
+                                        Key.DirectionDown -> {
+                                            focusGrid()
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                },
+                            onClick = {
+                                initialFocusDone = true
+                                pickerReturnFocus = orderFocus
+                                pickerField = ORDER_FIELD
+                            },
+                        )
+                    }
                 }
             }
 
@@ -412,7 +477,10 @@ fun PgcIndexScreen(
                 )
             }
 
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            DuoAnimatedTabContent(
+                tabKey = listOf(ui.selectedType, ui.selectedOrder, ui.selectedFilters),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
                 when {
                     ui.isLoading && ui.items.isEmpty() -> Box(
                         Modifier.fillMaxSize(),
@@ -478,6 +546,7 @@ fun PgcIndexScreen(
                                 },
                                 onFocusChanged = { focused ->
                                     if (focused) {
+                                        lastFocusedKey = item.seasonId
                                         onVideoFocused(item.toTopPreview(ui.selectedType))
                                     } else {
                                         onFocusCleared()
@@ -548,22 +617,35 @@ private fun IndexChip(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val pressSource = remember { MutableInteractionSource() }
+    val chipBg by animateColorAsState(
+        targetValue = if (selected) DuoPalette.Pink.copy(alpha = 0.15f) else Color.Transparent,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "pgcChipBg",
+    )
+    val chipText by animateColorAsState(
+        targetValue = if (selected) DuoPalette.Pink else DuoPalette.Secondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "pgcChipText",
+    )
     Box(
         modifier = modifier
+            .height(24.dp)
             .focusRequester(focusRequester)
             .onFocusChanged { focused = it.isFocused }
-            .duoFocusRing(RoundedCornerShape(8.dp), focused = focused)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) DuoPalette.Pink.copy(alpha = 0.18f) else DuoPalette.Surface)
-            .duoClickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .duoFocusRing(RoundedCornerShape(50), focused = focused)
+            .duoPressEffect(pressSource)
+            .clip(RoundedCornerShape(50))
+            .background(chipBg)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+            .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            color = if (selected) DuoPalette.Pink else DuoPalette.Secondary,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            color = chipText,
+            fontSize = 10.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )
     }
@@ -579,6 +661,7 @@ private fun IndexCard(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val pressSource = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -587,13 +670,14 @@ private fun IndexCard(
                 focused = it.isFocused
                 onFocusChanged(it.hasFocus)
             }
-            .duoClickable(onClick = onClick)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(vertical = 7.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .duoFocusRing(RoundedCornerShape(6.dp), focused = focused)
+                .duoPressEffect(pressSource)
                 .padding(2.dp),
         ) {
             Box(
@@ -670,8 +754,12 @@ private fun IndexPicker(
     LaunchedEffect(picker.title) {
         if (options.isEmpty()) return@LaunchedEffect
         listState.scrollToItem(focusIndex)
-        delay(80)
-        runCatching { focusers[focusIndex].requestFocus() }
+        requestDuoFocusWhenReady(
+            focusers[focusIndex],
+            DuoFocusController.interactionEpoch(),
+            allowRailLocked = true,
+            maxFrames = 4,
+        )
     }
 
     fun move(delta: Int) {
@@ -680,19 +768,22 @@ private fun IndexPicker(
         // Move the ring immediately with the key press. Waiting for
         // animateScrollToItem made the indicator visibly lag behind the list.
         runCatching { focusers[focusIndex].requestFocus() }
+        val targetIndex = focusIndex
+        val target = focusers[targetIndex]
+        val epoch = DuoFocusController.interactionEpoch()
         scope.launch {
-            listState.animateScrollToItem(focusIndex)
+            listState.animateScrollToItem(targetIndex)
             // If the target row was not composed yet, the first request failed;
             // retry now that the scroll has brought it into the viewport.
-            delay(30)
-            runCatching { focusers[focusIndex].requestFocus() }
+            requestDuoFocusWhenReady(target, epoch, allowRailLocked = true)
         }
     }
 
+    val enterProgress = cn.xfangfang.biliduo.ui.duo.rememberDuoEnterProgress()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f))
+            .background(Color.Black.copy(alpha = 0.55f * enterProgress))
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
@@ -718,6 +809,11 @@ private fun IndexPicker(
                 .widthIn(max = 480.dp)
                 .fillMaxWidth(0.82f)
                 .heightIn(max = 320.dp)
+                .graphicsLayer {
+                    alpha = enterProgress
+                    scaleX = 0.96f + 0.04f * enterProgress
+                    scaleY = 0.96f + 0.04f * enterProgress
+                }
                 .clip(RoundedCornerShape(14.dp))
                 .background(DuoPalette.Surface)
                 .padding(horizontal = 10.dp, vertical = 10.dp)
@@ -758,27 +854,33 @@ private fun IndexPicker(
                     ) { index, option ->
                         val selected = option.first == picker.selected
                         var focused by remember { mutableStateOf(false) }
+                        val pressSource = remember { MutableInteractionSource() }
+                        val optionBg by animateColorAsState(
+                            targetValue = if (selected) DuoPalette.Pink.copy(alpha = 0.14f) else Color.Transparent,
+                            animationSpec = tween(DuoMotion.STATE_MS),
+                            label = "pgcPickerOptionBg",
+                        )
+                        val optionText by animateColorAsState(
+                            targetValue = if (selected) DuoPalette.Pink else DuoPalette.Text,
+                            animationSpec = tween(DuoMotion.STATE_MS),
+                            label = "pgcPickerOptionText",
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusers[index])
                                 .onFocusChanged { focused = it.isFocused }
                                 .duoFocusRing(RoundedCornerShape(6.dp), focused = focused)
+                                .duoPressEffect(pressSource)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    if (selected) {
-                                        DuoPalette.Pink.copy(alpha = 0.14f)
-                                    } else {
-                                        Color.Transparent
-                                    }
-                                )
-                                .duoClickable { onSelect(option.first) }
+                                .background(optionBg)
+                                .duoClickable(enabled = true, interactionSource = pressSource) { onSelect(option.first) }
                                 .padding(horizontal = 10.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = option.second,
-                                color = if (selected) DuoPalette.Pink else DuoPalette.Text,
+                                color = optionText,
                                 fontSize = 12.sp,
                                 modifier = Modifier.weight(1f),
                             )

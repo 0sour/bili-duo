@@ -317,17 +317,28 @@
 
 | 场景 | 时长 | 曲线 | 说明 |
 |---|---|---|---|
-| 焦点进入 | 120ms | `FastOutSlowIn` | scale 1.00→1.03，描边淡入 |
-| 按下 | 80ms | `LinearOutSlowIn` | scale→0.97 |
-| 页面切换 | 180ms | `FastOutSlowIn` | 淡入 + 8dp 上移；返回反向 |
-| Sheet | 220ms | `FastOutSlowIn` | 从右侧/底部滑入 |
-| Dialog | 160ms | `FastOutSlowIn` | scale 0.96→1 + 淡入 |
+| 焦点进入 | 120ms | `FastOutSlowIn` | 描边淡入；失焦立即清除（无残影） |
+| 按下 / 回弹 | 80 / 140ms | `FastOutSlowIn` | scale→0.97 / 回到 1；不触发测量布局变化 |
+| 选中/状态切换 | 160ms | `FastOutSlowIn` | 颜色、描边、背景过渡（rail/tab/chip/行） |
+| 页面切换 | 180ms | `FastOutSlowIn` | 淡入 + 8dp 上移；push 200ms / pop 180ms |
+| 浮层遮罩 / Dialog | 140 / 160ms | `FastOutSlowIn` | 遮罩淡入 + scale 0.96→1；侧栏 Sheet 220ms |
 | 进度更新 | 250ms | `Linear` | 仅进度条，数字直接跳 |
-| 骨架 shimmer | 1000ms | `Linear` | 仅加载态，循环 |
+| 骨架 shimmer | 1000ms | `Linear` | 仅首次加载，一遍扫光（不循环） |
 
+- 统一 token 在 `ui/duo/DuoMotion.kt`（`DuoMotion` / `duoPressEffect` /
+  `rememberDuoEnterProgress` / `rememberDuoShimmerProgress` / `duoShimmer`）。
 - 视频播放中，除进度条和弹幕开关外**不做持续动画**；避免与 120Hz 视频抢帧。
-- 尊重系统「移除动画」设置：`Settings.Global.ANIMATOR_DURATION_SCALE == 0` 时全部改为直接切换。
+- 尊重系统「移除动画」设置：`Settings.Global.ANIMATOR_DURATION_SCALE == 0` 时全部改为直接切换
+  （焦点环、按压、浮层入场、骨架、Coil crossfade 已显式处理；其余 Compose tween 跟随系统）。
 - 不做焦点「呼吸灯」、不做背景视差、不做 3D 翻转。
+- 实现状态（2026-12-21）：token、页面/rail 过渡、焦点环、主要共享控件与二级列表行
+  按压缩放、选中色/下划线过渡、主要浮层入场（OverlayCard/DuoChoice/DuoConfirm/Update/
+  PGC/Live）、空态淡入、Home 首次加载骨架、播放/下载进度 250ms 插值、画册圆点与
+  缩略条选中过渡、二级列表项位移（animateItemPlacement）、Player/Live overlay
+  140ms 淡出、DuoChoice/DuoConfirm 非交互退场 ghost、全列表删除（History/WatchLater/
+  Following/Favorites 收藏夹与视频/Downloads 单条·整组·子行·批量清除）160ms
+  高度折叠、DuoTabs 标签内容 160ms fade+8dp 与 180ms 滑动下划线/胶囊已落地；
+  仅剩真机观感验收。
 
 ---
 

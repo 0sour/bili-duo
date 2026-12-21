@@ -1,6 +1,11 @@
 package cn.xfangfang.biliduo.ui.top
 
+import cn.xfangfang.biliduo.ui.duo.DuoKeycap
+
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -118,7 +123,7 @@ fun TopScreenHost(
         )
         AnimatedVisibility(
             visible = !playback.hasRenderedFrame || topState.mode == TopScreenMode.DYNAMIC,
-            enter = fadeIn(animationSpec = tween(140)),
+            enter = fadeIn(animationSpec = tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.PAGE_MS)),
             exit = fadeOut(animationSpec = tween(220)),
         ) {
             TopReadOnlyLayer(
@@ -484,25 +489,37 @@ private fun TopReadOnlyLayer(
                 }
             }
     ) {
-        when (state.mode) {
-            TopScreenMode.PREVIEW -> {
-                val preview = state.preview
-                if (preview != null) {
-                    TopPreviewScreen(
-                        preview = preview,
-                        descriptionLoading = state.descriptionLoading,
-                    )
-                } else {
-                    TopIdleScreen()
+        Crossfade(
+            targetState = state.mode,
+            animationSpec = tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.PAGE_MS),
+            label = "topScene",
+        ) { mode ->
+            when (mode) {
+                TopScreenMode.PREVIEW -> {
+                    val preview = state.preview
+                    if (preview != null) {
+                        TopPreviewScreen(
+                            preview = preview,
+                            descriptionLoading = state.descriptionLoading,
+                        )
+                    } else {
+                        TopIdleScreen()
+                    }
                 }
+                TopScreenMode.PERSON -> state.person?.let { TopPersonScreen(it) } ?: TopIdleScreen()
+                TopScreenMode.PANEL -> state.panel?.let { TopPanelScreen(it) } ?: TopIdleScreen()
+                TopScreenMode.AMBIENT -> state.ambient?.let { TopAmbientScreen(it) } ?: TopIdleScreen()
+                TopScreenMode.DYNAMIC -> state.dynamic?.let { TopDynamicScreen(it) } ?: TopIdleScreen()
+                TopScreenMode.IDLE -> TopIdleScreen()
             }
-            TopScreenMode.PERSON -> state.person?.let { TopPersonScreen(it) } ?: TopIdleScreen()
-            TopScreenMode.PANEL -> state.panel?.let { TopPanelScreen(it) } ?: TopIdleScreen()
-            TopScreenMode.AMBIENT -> state.ambient?.let { TopAmbientScreen(it) } ?: TopIdleScreen()
-            TopScreenMode.DYNAMIC -> state.dynamic?.let { TopDynamicScreen(it) } ?: TopIdleScreen()
-            TopScreenMode.IDLE -> TopIdleScreen()
         }
     }
+}
+
+@Composable
+private fun gamepadConfirmLabel(): String {
+    val style by cn.xfangfang.biliduo.data.local.GamepadStyleStore.style.collectAsState()
+    return style.confirmLabel
 }
 
 @Composable
@@ -613,15 +630,11 @@ private fun TopIdleScreen() {
                             .padding(horizontal = 8.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(17.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(TopPink),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("B", color = DuoTheme.colors.onPink, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                        }
+                        DuoKeycap(
+                            text = gamepadConfirmLabel(),
+                            size = 18.dp,
+                            color = TopText,
+                        )
                         Spacer(Modifier.width(7.dp))
                         Text("开始播放", color = TopText, fontSize = 9.sp)
                         Spacer(Modifier.width(5.dp))
@@ -1448,20 +1461,11 @@ private fun TopAmbientScreen(ambient: TopAmbientUi) {
                                 .padding(horizontal = 9.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(17.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(accent),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "B",
-                                    color = DuoTheme.colors.onPink,
-                                    fontSize = 8.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
+                            DuoKeycap(
+                                text = gamepadConfirmLabel(),
+                                size = 18.dp,
+                                color = TopText,
+                            )
                             Spacer(Modifier.width(7.dp))
                             Text(layoutCopy(ambient.hint), color = TopText, fontSize = 9.sp)
                         }
@@ -1661,20 +1665,11 @@ private fun TopPreviewScreen(
                     )
                     Spacer(Modifier.weight(1f))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(17.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(TopPink),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                "B",
-                                color = DuoTheme.colors.onPink,
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
+                        DuoKeycap(
+                            text = gamepadConfirmLabel(),
+                            size = 18.dp,
+                            color = TopText,
+                        )
                         Spacer(Modifier.width(7.dp))
                         Text(preview.actionHint, color = TopText, fontSize = 9.sp, maxLines = 1)
                     }
@@ -1992,16 +1987,24 @@ private fun TopDynamicGalleryScreen(reader: TopDynamicReaderUi) {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     reader.images.take(8).forEachIndexed { index, _ ->
+                        val selected = index == reader.imageIndex
+                        val dotWidth by animateDpAsState(
+                            targetValue = if (selected) 18.dp else 5.dp,
+                            animationSpec = tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.STATE_MS),
+                            label = "galleryDotWidth",
+                        )
+                        val dotColor by animateColorAsState(
+                            targetValue = if (selected) TopPink else Color.White.copy(alpha = 0.22f),
+                            animationSpec = tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.STATE_MS),
+                            label = "galleryDotColor",
+                        )
                         Box(
                             modifier = Modifier
                                 .padding(start = 5.dp)
                                 .height(4.dp)
-                                .width(if (index == reader.imageIndex) 18.dp else 5.dp)
+                                .width(dotWidth)
                                 .clip(RoundedCornerShape(50))
-                                .background(
-                                    if (index == reader.imageIndex) TopPink
-                                    else Color.White.copy(alpha = 0.22f)
-                                ),
+                                .background(dotColor),
                         )
                     }
                 }

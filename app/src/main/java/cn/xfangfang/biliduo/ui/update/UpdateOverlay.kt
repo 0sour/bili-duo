@@ -2,6 +2,8 @@
 
 package cn.xfangfang.biliduo.ui.update
 
+import androidx.compose.ui.graphics.graphicsLayer
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,6 +66,7 @@ import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
 
 /**
  * Bottom-screen update sheet. This is deliberately an in-tree overlay, not a
@@ -116,8 +119,12 @@ fun UpdateOverlay(
     }
 
     LaunchedEffect(Unit) {
-        delay(80)
-        runCatching { infoFocus.requestFocus() }
+        cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady(
+            infoFocus,
+            cn.xfangfang.biliduo.ui.duo.DuoFocusController.interactionEpoch(),
+            allowRailLocked = true,
+            maxFrames = 4,
+        )
     }
 
     // After the initial Available screen, follow the action the user just
@@ -127,7 +134,6 @@ fun UpdateOverlay(
             firstState = false
             return@LaunchedEffect
         }
-        delay(70)
         val target = when (val current = state) {
             is UpdateUiState.Downloading -> cancelFocus
             is UpdateUiState.Ready -> installFocus
@@ -136,13 +142,19 @@ fun UpdateOverlay(
                 if (current.kind == UpdateErrorKind.INSTALL) installFocus else sourceFocus
             else -> sourceFocus
         }
-        runCatching { target.requestFocus() }
+        cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady(
+            target,
+            cn.xfangfang.biliduo.ui.duo.DuoFocusController.interactionEpoch(),
+            allowRailLocked = true,
+            maxFrames = 4,
+        )
     }
 
+    val enterProgress = cn.xfangfang.biliduo.ui.duo.rememberDuoEnterProgress()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(DuoPalette.Scrim)
+            .background(DuoPalette.Scrim.copy(alpha = 0.62f * enterProgress))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -155,6 +167,11 @@ fun UpdateOverlay(
                 .fillMaxWidth(0.94f)
                 .widthIn(max = 680.dp)
                 .heightIn(min = 330.dp, max = 420.dp)
+                .graphicsLayer {
+                    alpha = enterProgress
+                    scaleX = 0.96f + 0.04f * enterProgress
+                    scaleY = 0.96f + 0.04f * enterProgress
+                }
                 .clip(RoundedCornerShape(18.dp))
                 .background(DuoPalette.SurfaceHigh)
                 .border(1.dp, DuoPalette.Outline, RoundedCornerShape(18.dp))
@@ -509,6 +526,7 @@ private fun UpdateSourceButton(
     otherFocus: FocusRequester,
     onClick: () -> Unit,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
@@ -521,6 +539,7 @@ private fun UpdateSourceButton(
                 down = otherFocus
             }
             .duoFocusRing(shape)
+            .duoPressEffect(pressSource, enabled)
             .clip(shape)
             .background(if (primary) DuoPalette.Pink else DuoPalette.Surface)
             .border(
@@ -528,7 +547,7 @@ private fun UpdateSourceButton(
                 if (primary) Color.Transparent else DuoPalette.Outline,
                 shape,
             )
-            .duoClickable(enabled = enabled, onClick = onClick)
+            .duoClickable(enabled = enabled, interactionSource = pressSource, onClick = onClick)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -677,6 +696,7 @@ private fun UpdateActionButton(
     infoFocus: FocusRequester,
     onClick: () -> Unit,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(9.dp)
     Box(
         modifier = Modifier
@@ -689,6 +709,7 @@ private fun UpdateActionButton(
                 down = FocusRequester.Cancel
             }
             .duoFocusRing(shape)
+            .duoPressEffect(pressSource)
             .clip(shape)
             .background(if (primary) DuoPalette.Pink else DuoPalette.Surface)
             .border(
@@ -696,7 +717,7 @@ private fun UpdateActionButton(
                 if (primary) Color.Transparent else DuoPalette.Outline,
                 shape,
             )
-            .duoClickable(onClick = onClick),
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -710,6 +731,7 @@ private fun UpdateActionButton(
 
 @Composable
 private fun UpdateProgressBar(fraction: Float) {
+    val animated = cn.xfangfang.biliduo.ui.duo.rememberDuoAnimatedProgress(fraction.coerceIn(0f, 1f))
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -719,7 +741,7 @@ private fun UpdateProgressBar(fraction: Float) {
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .fillMaxWidth(animated)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(50))
                 .background(DuoPalette.Pink),

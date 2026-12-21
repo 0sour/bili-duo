@@ -42,8 +42,11 @@ import cn.xfangfang.biliduo.ui.common.DuoPageHeader
 import cn.xfangfang.biliduo.ui.common.DuoPalette
 import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
-import cn.xfangfang.biliduo.ui.duo.restoreDuoPageFocus
-import kotlinx.coroutines.delay
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
 
 @Composable
 fun PrivateChatScreen(
@@ -58,17 +61,26 @@ fun PrivateChatScreen(
     val retryFocus = remember { FocusRequester() }
     val olderFocus = remember { FocusRequester() }
     var initialScrollDone by remember(talkerId) { mutableStateOf(false) }
+    val entryEpoch = remember(talkerId) { DuoFocusController.interactionEpoch() }
+    RegisterDuoPrimaryFocus(
+        "private_chat_primary",
+        if (ui.messages.isNotEmpty()) lastMessageFocus else retryFocus,
+    )
 
     LaunchedEffect(talkerId) {
         viewModel.openChat(talkerId, title)
     }
     LaunchedEffect(ui.messages.size, ui.isLoading, ui.error) {
         if (ui.isLoading || ui.messages.isEmpty()) return@LaunchedEffect
-        delay(60)
         if (!initialScrollDone) {
             initialScrollDone = true
             runCatching { listState.scrollToItem(ui.messages.lastIndex) }
-            restoreDuoPageFocus(lastMessageFocus)
+            requestDuoFocusWhenReady(lastMessageFocus, entryEpoch, maxFrames = 4)
+        }
+    }
+    LaunchedEffect(ui.isLoading, ui.error, ui.messages.isEmpty()) {
+        if (!ui.isLoading && ui.messages.isEmpty() && ui.error != null) {
+            requestDuoFocusWhenReady(retryFocus, entryEpoch)
         }
     }
 
@@ -111,15 +123,17 @@ fun PrivateChatScreen(
             ) {
                 if (ui.hasMore) {
                     item(key = "older") {
+                        val olderPress = remember { MutableInteractionSource() }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 7.dp)
                                 .duoFocusRing(RoundedCornerShape(8.dp))
+                                .duoPressEffect(olderPress)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(DuoPalette.Surface)
                                 .focusRequester(olderFocus)
-                                .duoClickable { viewModel.loadOlderMessages() }
+                                .duoClickable(enabled = true, interactionSource = olderPress) { viewModel.loadOlderMessages() }
                                 .padding(vertical = 9.dp),
                             horizontalArrangement = Arrangement.Center,
                         ) {

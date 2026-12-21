@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +32,7 @@ import coil.compose.AsyncImage
 import cn.xfangfang.biliduo.data.model.UserVideoItem
 import cn.xfangfang.biliduo.ui.common.DuoPalette
 import cn.xfangfang.biliduo.ui.duo.duoClickable
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
 import cn.xfangfang.biliduo.util.fixPic
 import cn.xfangfang.biliduo.util.formatCount
@@ -64,6 +67,7 @@ internal fun ChannelVideoRow(
     onFocus: (() -> Unit)? = null,
     focusRequester: FocusRequester? = null,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -71,9 +75,10 @@ internal fun ChannelVideoRow(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
             )
             .duoFocusRing(RoundedCornerShape(10.dp))
+            .duoPressEffect(pressSource)
             .clip(RoundedCornerShape(10.dp))
             .onFocusChanged { if (it.isFocused) onFocus?.invoke() }
-            .duoClickable(onClick = onClick)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

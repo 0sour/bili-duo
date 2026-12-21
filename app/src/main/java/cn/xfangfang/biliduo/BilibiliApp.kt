@@ -89,7 +89,15 @@ class BilibiliApp : Application(), ImageLoaderFactory {
                 }
             }
             .okHttpClient { BilibiliApi.httpClient }
-            .crossfade(true)
+            .crossfade(
+                runCatching {
+                    android.provider.Settings.Global.getFloat(
+                        contentResolver,
+                        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                        1f,
+                    ) != 0f
+                }.getOrDefault(true)
+            )
             .build()
     }
 

@@ -1,6 +1,9 @@
 package cn.xfangfang.biliduo.ui.channel
 
-import android.os.SystemClock
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +28,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +58,12 @@ import cn.xfangfang.biliduo.ui.common.DuoPillButton
 import cn.xfangfang.biliduo.ui.common.DuoSearchField
 import cn.xfangfang.biliduo.ui.common.ScrollToTopFab
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoPageFocusGate
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.duo.restoreDuoPageFocusLater
 import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
@@ -72,6 +82,13 @@ import cn.xfangfang.biliduo.util.formatCount
 import cn.xfangfang.biliduo.util.formatDuration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableStateMapOf
+import cn.xfangfang.biliduo.ui.duo.DuoSlidingIndicator
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,21 +114,21 @@ fun ChannelScreen(
     val firstVideoFocus = remember { FocusRequester() }
     val firstSeasonFocus = remember { FocusRequester() }
     val modeFocusers = remember { List(2) { FocusRequester() } }
-    var pendingModeFocus by remember { mutableStateOf(false) }
     var focusContentOnModeShortcut by remember { mutableStateOf(false) }
-    var lastModeShortcutAt by remember { mutableStateOf(0L) }
-    LaunchedEffect(uiState.viewMode, pendingModeFocus) {
-        if (pendingModeFocus) {
-            delay(80L)
-            val index = if (uiState.viewMode == ChannelViewMode.VIDEOS) 0 else 1
-            modeFocusers[index].let { runCatching { it.requestPageFocus() } }
-            pendingModeFocus = false
-        }
-    }
+    var modeShortcutEpoch by remember { mutableLongStateOf(-1L) }
+    val initialVideoEpoch = remember { DuoFocusController.interactionEpoch() }
     val scope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
     val inSeason = uiState.viewMode == ChannelViewMode.SEASON_DETAIL
     val inSearch = isSearching || uiState.viewMode == ChannelViewMode.SEARCH
+    RegisterDuoPrimaryFocus(
+        "channel_primary",
+        when (uiState.viewMode) {
+            ChannelViewMode.SEASONS -> if (uiState.seasons.isNotEmpty()) firstSeasonFocus else modeFocusers[1]
+            ChannelViewMode.VIDEOS -> if (uiState.videos.isNotEmpty()) firstVideoFocus else modeFocusers[0]
+            else -> focusRequester
+        },
+    )
 
     fun channelPerson(): TopPersonUi = buildChannelPersonUi(
         mid = mid,
@@ -168,8 +185,7 @@ fun ChannelScreen(
         if (isSearching) {
             searchQuery = ""
             // C: keep focus on the header search icon, not the input.
-            delay(200)
-            runCatching { searchActionFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(searchActionFocus, DuoFocusController.interactionEpoch())
         }
     }
 
@@ -179,7 +195,8 @@ fun ChannelScreen(
 
     // Initial load focuses the first video. L1/R1 tab switches move into the
     // list of the selected tab; direct chip activation keeps the chip ring.
-    var initialVideoFocusDone by remember { mutableStateOf(false) }
+    var lastFocusedChannelKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var initialVideoFocusDone by remember { mutableStateOf(lastFocusedChannelKey != null) }
     LaunchedEffect(
         uiState.viewMode,
         uiState.isLoading,
@@ -190,7 +207,6 @@ fun ChannelScreen(
     ) {
         if (focusContentOnModeShortcut) {
             if (uiState.isLoading || uiState.isLoadingSeasons) return@LaunchedEffect
-            delay(120)
             val target = when (uiState.viewMode) {
                 ChannelViewMode.VIDEOS -> {
                     if (uiState.videos.isNotEmpty()) firstVideoFocus else modeFocusers[0]
@@ -200,16 +216,20 @@ fun ChannelScreen(
                 }
                 else -> return@LaunchedEffect
             }
-            runCatching { target.requestPageFocus() }
+            val epoch = if (modeShortcutEpoch >= 0L) {
+                modeShortcutEpoch
+            } else {
+                DuoFocusController.interactionEpoch()
+            }
+            requestDuoFocusWhenReady(target, epoch)
             focusContentOnModeShortcut = false
+            modeShortcutEpoch = -1L
             return@LaunchedEffect
         }
         if (!initialVideoFocusDone && uiState.viewMode == ChannelViewMode.VIDEOS &&
             !uiState.isLoading && uiState.videos.isNotEmpty()
         ) {
-            delay(120)
-            if (SystemClock.uptimeMillis() - lastModeShortcutAt < 600L) return@LaunchedEffect
-            runCatching { firstVideoFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(firstVideoFocus, initialVideoEpoch)
             initialVideoFocusDone = true
         }
     }
@@ -220,7 +240,7 @@ fun ChannelScreen(
             TopAmbientUi(
                 eyebrow = "SPACE / UP 主空间",
                 title = name ?: "UP 主空间",
-                subtitle = "下屏浏览视频与合集；B 播放，A 返回。",
+                subtitle = "下屏浏览视频与合集；确认键播放，返回键返回。",
                 hint = "上屏只读 · 焦点视频显示预览",
                 glyph = TopGlyph.PERSON,
             )
@@ -250,16 +270,16 @@ fun ChannelScreen(
         }
         Modifier.duoTabCycling(
             onPreviousTab = {
-                viewModel.switchMode(other)
-                pendingModeFocus = false
+                modeShortcutEpoch = DuoFocusController.interactionEpoch()
                 focusContentOnModeShortcut = true
-                lastModeShortcutAt = SystemClock.uptimeMillis()
+                initialVideoFocusDone = true
+                viewModel.switchMode(other)
             },
             onNextTab = {
-                viewModel.switchMode(other)
-                pendingModeFocus = false
+                modeShortcutEpoch = DuoFocusController.interactionEpoch()
                 focusContentOnModeShortcut = true
-                lastModeShortcutAt = SystemClock.uptimeMillis()
+                initialVideoFocusDone = true
+                viewModel.switchMode(other)
             },
         )
     } else {
@@ -362,7 +382,11 @@ fun ChannelScreen(
                     if (focused) onTopPerson(channelPerson())
                 },
                 onSeasonClick = { seasonId, firstBvid -> viewModel.openSeason(seasonId, firstBvid) },
-                onSwitchMode = { mode -> viewModel.switchMode(mode) },
+                onSwitchMode = { mode ->
+                    initialVideoFocusDone = true
+                    focusContentOnModeShortcut = false
+                    viewModel.switchMode(mode)
+                },
                 onLoadMore = { viewModel.loadMore() },
                 onToggleFollow = {
                     when (followActionForClick(uiState.isFollowed)) {
@@ -375,6 +399,8 @@ fun ChannelScreen(
                 firstSeasonFocus = firstSeasonFocus,
                 modeFocusRequesters = modeFocusers,
                 listState = listState,
+                savedFocusKey = lastFocusedChannelKey,
+                onFocusKey = { lastFocusedChannelKey = it },
                 modifier = Modifier.fillMaxSize()
             )
             ScrollToTopFab(listState = listState)
@@ -414,8 +440,61 @@ internal fun ChannelBody(
     firstSeasonFocus: FocusRequester? = null,
     modeFocusRequesters: List<FocusRequester> = emptyList(),
     listState: LazyListState,
+    savedFocusKey: String? = null,
+    onFocusKey: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val focusScope = rememberCoroutineScope()
+    val itemFocuses = remember { mutableMapOf<String, FocusRequester>() }
+    fun channelItemFocus(key: String): FocusRequester = itemFocuses.getOrPut(key) { FocusRequester() }
+    var restoredSavedFocus by remember { mutableStateOf(savedFocusKey == null) }
+    LaunchedEffect(
+        uiState.viewMode,
+        uiState.isLoading,
+        uiState.isLoadingSeasons,
+        uiState.videos.size,
+        uiState.seasons.size,
+        savedFocusKey,
+    ) {
+        val key = savedFocusKey ?: return@LaunchedEffect
+        if (restoredSavedFocus || DuoPageFocusGate.railLocked) return@LaunchedEffect
+        val isVideo = key.startsWith("video:") &&
+            uiState.viewMode == ChannelViewMode.VIDEOS &&
+            !uiState.isLoading && uiState.videos.isNotEmpty()
+        val isSeason = key.startsWith("season:") &&
+            uiState.viewMode == ChannelViewMode.SEASONS &&
+            !uiState.isLoadingSeasons && uiState.seasons.isNotEmpty()
+        if (!isVideo && !isSeason) return@LaunchedEffect
+        val index = if (isVideo) {
+            uiState.videos.indexOfFirst { "video:${it.bvid}" == key }
+        } else {
+            uiState.seasons.indexOfFirst {
+                "season:${it.meta?.seasonId ?: it.hashCode()}" == key
+            }
+        }
+        restoredSavedFocus = true
+        if (index > 0) {
+            val target = channelItemFocus(key)
+            focusScope.launch {
+                runCatching { listState.scrollToItem(2 + index) }
+                requestDuoFocusWhenReady(
+                    target,
+                    DuoFocusController.interactionEpoch(),
+                    allowRailLocked = true,
+                    maxFrames = 4,
+                )
+            }
+        } else {
+            val fallback = if (isVideo) firstVideoFocus else firstSeasonFocus
+            if (fallback != null) {
+                requestDuoFocusWhenReady(
+                    fallback,
+                    DuoFocusController.interactionEpoch(),
+                    allowRailLocked = true,
+                )
+            }
+        }
+    }
     val nearBottom by remember {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
@@ -536,11 +615,15 @@ internal fun ChannelBody(
                             )
                         }
                         itemsIndexed(uiState.videos, key = { _, video -> video.bvid }) { index, video ->
+                            val itemKey = "video:${video.bvid}"
                             ChannelVideoCard(
                                 video = video,
                                 onClick = { onVideoClick(video.bvid) },
-                                onFocus = { onVideoFocused(video) },
-                                focusRequester = if (index == 0) firstVideoFocus else null,
+                                onFocus = {
+                                    onFocusKey(itemKey)
+                                    onVideoFocused(video)
+                                },
+                                focusRequester = if (index == 0) firstVideoFocus else channelItemFocus(itemKey),
                             )
                         }
                         item(key = "vbottom") {
@@ -601,9 +684,11 @@ internal fun ChannelBody(
                         items = uiState.seasons,
                         key = { _, season -> season.meta?.seasonId ?: season.hashCode() },
                     ) { index, season ->
+                        val itemKey = "season:${season.meta?.seasonId ?: season.hashCode()}"
                         SeasonCard(
                             season = season,
-                            focusRequester = if (index == 0) firstSeasonFocus else null,
+                            focusRequester = if (index == 0) firstSeasonFocus else channelItemFocus(itemKey),
+                            onFocus = { onFocusKey(itemKey) },
                             onClick = {
                                 season.meta?.seasonId?.let { id ->
                                     onSeasonClick(id, season.archives?.firstOrNull()?.bvid)
@@ -738,33 +823,46 @@ private fun ChannelModeTabs(
     onSelectSeasons: () -> Unit,
     focusRequesters: List<FocusRequester> = emptyList(),
 ) {
-    Row(
+    val rects = remember { mutableStateMapOf<Int, Rect>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val selectedIndex = if (videosSelected) 0 else 1
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            // Room for the 30dp tabs' 5.75dp focus ring.
-            .height(46.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(46.dp)
+            .onGloballyPositioned { origin = it.positionInRoot() }
     ) {
-        ChannelModeTab(
-            label = "视频",
-            count = videoCount,
-            selected = videosSelected,
-            focusRequester = focusRequesters.getOrNull(0),
-            onClick = onSelectVideos,
-        )
-        Spacer(Modifier.width(8.dp))
-        ChannelModeTab(
-            label = "合集",
-            count = seasonCount,
-            selected = !videosSelected,
-            focusRequester = focusRequesters.getOrNull(1),
-            onClick = onSelectSeasons,
-        )
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = "L1 / R1 切换",
-            color = DuoPalette.Tertiary,
-            fontSize = 9.sp,
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ChannelModeTab(
+                label = "视频",
+                count = videoCount,
+                selected = videosSelected,
+                focusRequester = focusRequesters.getOrNull(0),
+                modifier = Modifier.onGloballyPositioned { rects[0] = it.boundsInRoot() },
+                onClick = onSelectVideos,
+            )
+            Spacer(Modifier.width(22.dp))
+            ChannelModeTab(
+                label = "合集",
+                count = seasonCount,
+                selected = !videosSelected,
+                focusRequester = focusRequesters.getOrNull(1),
+                modifier = Modifier.onGloballyPositioned { rects[1] = it.boundsInRoot() },
+                onClick = onSelectSeasons,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(text = "L1 / R1 切换", color = DuoPalette.Tertiary, fontSize = 9.sp)
+        }
+        DuoSlidingIndicator(
+            bounds = rects[selectedIndex],
+            containerOrigin = origin,
+            color = DuoPalette.Pink,
+            modifier = Modifier.align(Alignment.TopStart),
+            height = 2.dp,
+            bottomInset = 0.dp,
         )
     }
 }
@@ -776,33 +874,32 @@ private fun ChannelModeTab(
     selected: Boolean,
     onClick: () -> Unit,
     focusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
+    val tabText by animateColorAsState(
+        targetValue = if (selected) DuoPalette.Pink else DuoPalette.Secondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "channelTabText",
+    )
     Row(
-        modifier = Modifier
-            .height(30.dp)
-            .then(
-                if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
-            )
-            .duoFocusRing(RoundedCornerShape(15.dp))
-            .clip(RoundedCornerShape(15.dp))
-            .background(if (selected) DuoPalette.Pink.copy(alpha = 0.16f) else DuoPalette.SurfaceHigh)
-            .border(
-                width = 1.dp,
-                color = if (selected) DuoPalette.Pink.copy(alpha = 0.45f) else Color.Transparent,
-                shape = RoundedCornerShape(15.dp),
-            )
-            .duoClickable(onClick = onClick)
-            .padding(horizontal = 13.dp),
+        modifier = modifier
+            .height(34.dp)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .duoFocusRing(RoundedCornerShape(6.dp))
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+            .padding(horizontal = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
-            color = if (selected) DuoPalette.Pink else DuoPalette.Secondary,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            color = tabText,
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         )
         if (count != null && count > 0) {
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(4.dp))
             Text(
                 text = count.toString(),
                 color = if (selected) DuoPalette.Pink.copy(alpha = 0.8f) else DuoPalette.Tertiary,
@@ -967,16 +1064,20 @@ private fun ProfileStat(value: String, label: String) {
 internal fun SeasonCard(
     season: SeasonSummary,
     focusRequester: FocusRequester? = null,
+    onFocus: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val meta = season.meta
+    val pressSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .duoFocusRing(RoundedCornerShape(10.dp))
+            .duoPressEffect(pressSource)
             .clip(RoundedCornerShape(10.dp))
-            .duoClickable(onClick = onClick)
+            .onFocusChanged { if (it.isFocused) onFocus?.invoke() }
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

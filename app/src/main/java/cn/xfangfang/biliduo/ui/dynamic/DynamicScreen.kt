@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,12 +53,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +85,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import cn.xfangfang.biliduo.data.local.GamepadLabels
+import cn.xfangfang.biliduo.data.local.GamepadStyleStore
 import cn.xfangfang.biliduo.data.api.BilibiliApi
 import cn.xfangfang.biliduo.data.model.CommentItem
 import cn.xfangfang.biliduo.data.model.DynamicAuthorUi
@@ -95,6 +102,16 @@ import cn.xfangfang.biliduo.ui.common.ImageZoomState
 import cn.xfangfang.biliduo.ui.common.rememberImageZoomState
 import cn.xfangfang.biliduo.ui.common.DuoPillButton
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabContent
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabColumn
+import cn.xfangfang.biliduo.ui.duo.DuoPageFocusGate
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusRestore
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
+import cn.xfangfang.biliduo.ui.duo.restoreDuoPageFocusNow
 import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.DuoTextFieldGate
 import cn.xfangfang.biliduo.ui.duo.rememberDuoTextFieldState
@@ -112,6 +129,19 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.runtime.mutableStateMapOf
+import cn.xfangfang.biliduo.ui.duo.DuoSlidingIndicator
+import cn.xfangfang.biliduo.ui.duo.DuoFilterRailSurface
+import cn.xfangfang.biliduo.ui.duo.DuoFilterLeadIcon
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.ui.layout.onGloballyPositioned
 
 private val CardShape = RoundedCornerShape(10.dp)
 private val CardFocusClearance = 7.dp
@@ -165,8 +195,8 @@ fun DynamicScreen(
     viewModel: DynamicViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsState()
+    val gamepadStyle by GamepadStyleStore.style.collectAsState()
     val listState = rememberLazyListState()
-    val authorRowState = rememberLazyListState()
     val firstFocus = remember { FocusRequester() }
     val authorFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
@@ -190,23 +220,34 @@ fun DynamicScreen(
     val itemFocusers = remember { mutableMapOf<String, FocusRequester>() }
     var lastFocusedId by rememberSaveable { mutableStateOf<String?>(null) }
     var restorePending by remember { mutableStateOf(true) }
+    var restoreEpoch by remember { mutableLongStateOf(-1L) }
     var lastFilterKey by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingFilterFocus by remember { mutableStateOf(false) }
+    var pendingFilterEpoch by remember { mutableLongStateOf(-1L) }
     var pendingAuthorFocus by remember { mutableStateOf(false) }
+    var pendingAuthorEpoch by remember { mutableLongStateOf(-1L) }
     var pendingContentFocus by remember { mutableStateOf(false) }
-    var focusContentOnFilterShortcut by remember { mutableStateOf(false) }
+    var pendingContentEpoch by remember { mutableLongStateOf(-1L) }
+    var focusedIndex by remember { mutableStateOf<Int?>(null) }
+    var overlay by remember { mutableStateOf<DynamicOverlay?>(null) }
+    val loggedIn = BilibiliApi.parseSelfMid() != null
+
+    RegisterDuoPrimaryFocus(
+        "dynamic_primary",
+        if (state.items.isEmpty()) retryFocus else firstFocus,
+    )
 
     fun itemFocusRequester(id: String): FocusRequester =
         itemFocusers.getOrPut(id) { FocusRequester() }
 
-    fun focusItem(index: Int) {
+    fun focusItem(index: Int, sinceEpoch: Long = DuoFocusController.interactionEpoch()) {
         val card = state.items.getOrNull(index) ?: return
         val requester = if (index == 0) firstFocus else itemFocusRequester(card.id)
-        if (runCatching { requester.requestFocus() }.isSuccess) return
+        if (DuoFocusController.requestIfUninterrupted(requester, sinceEpoch)) return
+        if (DuoFocusController.interactionEpoch() != sinceEpoch) return
         scope.launch {
             runCatching { listState.scrollToItem(index) }
-            delay(64L)
-            runCatching { requester.requestFocus() }
+            requestDuoFocusWhenReady(requester, sinceEpoch)
         }
     }
 
@@ -222,6 +263,7 @@ fun DynamicScreen(
         // response: the old first card would be removed and take focus with
         // it. Wait for the reload, then land on the new first card.
         if (state.isLoading) {
+            pendingContentEpoch = DuoFocusController.interactionEpoch()
             pendingContentFocus = true
             return
         }
@@ -240,47 +282,52 @@ fun DynamicScreen(
         val index = selectedAuthorIndex
         val requester = selectedAuthorFocus
         scope.launch {
-            runCatching { authorRowState.scrollToItem(index) }
             repeat(4) {
-                requester.requestPageFocus()
-                delay(16L)
+                if (runCatching { requester.requestFocus() }.isSuccess) return@launch
+                withFrameNanos { }
             }
         }
     }
 
     LaunchedEffect(state.filter, pendingFilterFocus) {
-        if (pendingFilterFocus) {
-            delay(80L)
-            runCatching { filterFocusers[state.filter.ordinal].requestPageFocus() }
-            pendingFilterFocus = false
+        if (!pendingFilterFocus) return@LaunchedEffect
+        val epoch = if (pendingFilterEpoch >= 0L) {
+            pendingFilterEpoch
+        } else {
+            DuoFocusController.interactionEpoch()
         }
+        requestDuoFocusWhenReady(filterFocusers[state.filter.ordinal], epoch)
+        pendingFilterFocus = false
+        pendingFilterEpoch = -1L
     }
     LaunchedEffect(state.authorMid, state.authors.size, pendingAuthorFocus) {
-        if (pendingAuthorFocus) {
-            delay(80L)
-            val index = if (state.authorMid == null) {
-                0
-            } else {
-                state.authors.indexOfFirst { it.mid == state.authorMid } + 1
-            }
-            if (index in authorFocusers.indices) {
-                val requester = if (index == 0) authorFocus else authorFocusers[index]
-                runCatching { requester.requestPageFocus() }
-            }
-            pendingAuthorFocus = false
+        if (!pendingAuthorFocus) return@LaunchedEffect
+        val epoch = if (pendingAuthorEpoch >= 0L) {
+            pendingAuthorEpoch
+        } else {
+            DuoFocusController.interactionEpoch()
         }
+        val index = if (state.authorMid == null) {
+            0
+        } else {
+            state.authors.indexOfFirst { it.mid == state.authorMid } + 1
+        }
+        if (index in authorFocusers.indices) {
+            val requester = if (index == 0) authorFocus else authorFocusers[index]
+            requestDuoFocusWhenReady(requester, epoch)
+        }
+        pendingAuthorFocus = false
+        pendingAuthorEpoch = -1L
     }
-    var focusedIndex by remember { mutableStateOf<Int?>(null) }
-    var overlay by remember { mutableStateOf<DynamicOverlay?>(null) }
-    val loggedIn = BilibiliApi.parseSelfMid() != null
 
     fun closeToList() {
         val current = overlay ?: return
         overlay = null
         onVideoFocused(current.card.toTopPreview())
-        scope.launch {
-            delay(100L)
-            runCatching { current.returnFocus.requestPageFocus() }
+        // Restore the opener synchronously; only retry on the next frame if
+        // the card was not attached yet. No fixed 100ms delay.
+        if (!restoreDuoPageFocusNow(current.returnFocus)) {
+            scope.launch { requestDuoFocusRestore(current.returnFocus) }
         }
     }
 
@@ -306,8 +353,7 @@ fun DynamicScreen(
             // restores the retained feed instead of refreshing and reordering.
             viewModel.loadInitial()
         } else {
-            delay(80L)
-            runCatching { retryFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(retryFocus, DuoFocusController.interactionEpoch())
         }
     }
     LaunchedEffect(state.filter, state.authorMid) {
@@ -320,40 +366,27 @@ fun DynamicScreen(
         lastFilterKey = key
     }
     LaunchedEffect(state.items.size, state.isLoading, state.error) {
-        if (!restorePending || state.isLoading || state.items.isEmpty()) {
+        if (!restorePending) return@LaunchedEffect
+        if (restoreEpoch < 0L) restoreEpoch = DuoFocusController.interactionEpoch()
+        if (state.isLoading) return@LaunchedEffect
+        if (state.items.isEmpty()) {
+            restorePending = false
+            if (state.error != null) {
+                requestDuoFocusWhenReady(retryFocus, restoreEpoch)
+            }
             return@LaunchedEffect
         }
         restorePending = false
-        delay(80L)
+        if (DuoPageFocusGate.railLocked) return@LaunchedEffect
         val savedId = lastFocusedId
         val savedIndex = savedId?.let { id ->
             state.items.indexOfFirst { it.id == id }
         } ?: -1
         if (savedIndex >= 0) {
-            focusItem(savedIndex)
+            focusItem(savedIndex, restoreEpoch)
         } else {
-            runCatching { firstFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(firstFocus, restoreEpoch)
         }
-    }
-    LaunchedEffect(
-        state.filter,
-        state.authorMid,
-        state.items.size,
-        state.isLoading,
-        focusContentOnFilterShortcut,
-    ) {
-        // L1/R1 is a deliberate tab change: land on the first card once the
-        // new filter's response arrives. A directly tapped filter keeps focus
-        // on its chip.
-        if (!focusContentOnFilterShortcut ||
-            state.isLoading ||
-            state.items.isEmpty()
-        ) {
-            return@LaunchedEffect
-        }
-        delay(120L)
-        runCatching { firstFocus.requestPageFocus() }
-        focusContentOnFilterShortcut = false
     }
     LaunchedEffect(state.items.size, state.isLoading, pendingContentFocus) {
         if (!pendingContentFocus || state.isLoading) return@LaunchedEffect
@@ -361,8 +394,8 @@ fun DynamicScreen(
         // keep focus on the UP chip when there is nothing to focus.
         pendingContentFocus = false
         if (state.items.isEmpty()) return@LaunchedEffect
-        delay(80L)
-        focusItem(0)
+        focusItem(0, pendingContentEpoch)
+        pendingContentEpoch = -1L
     }
     LaunchedEffect(loggedIn, state.filter, state.isLoading, state.items.size, state.error) {
         onTopAmbient(dynamicAmbient(loggedIn, state))
@@ -387,7 +420,7 @@ fun DynamicScreen(
     // clipped at the top. Align tall/focused-above cards explicitly.
     LaunchedEffect(focusedIndex) {
         val index = focusedIndex ?: return@LaunchedEffect
-        delay(60L)
+        withFrameNanos { }
         val info = listState.layoutInfo.visibleItemsInfo
             .firstOrNull { it.index == index } ?: return@LaunchedEffect
         val viewport = listState.layoutInfo.viewportEndOffset -
@@ -406,26 +439,28 @@ fun DynamicScreen(
                 // filters there would fire anonymous requests for nothing.
                 // While a reader/gallery is open, leave L1/R1/L2/R2 to it.
                 onPreviousTab = if (loggedIn && overlay == null) ({
-                    viewModel.cycleFilter(-1)
-                    pendingFilterFocus = false
+                    pendingFilterEpoch = DuoFocusController.interactionEpoch()
+                    pendingFilterFocus = true
                     pendingContentFocus = false
-                    focusContentOnFilterShortcut = true
+                    viewModel.cycleFilter(-1)
                 }) else null,
                 onNextTab = if (loggedIn && overlay == null) ({
-                    viewModel.cycleFilter(1)
-                    pendingFilterFocus = false
+                    pendingFilterEpoch = DuoFocusController.interactionEpoch()
+                    pendingFilterFocus = true
                     pendingContentFocus = false
-                    focusContentOnFilterShortcut = true
+                    viewModel.cycleFilter(1)
                 }) else null,
                 onPreviousSection = if (loggedIn && overlay == null) ({
-                    viewModel.cycleAuthor(-1)
+                    pendingAuthorEpoch = DuoFocusController.interactionEpoch()
                     pendingContentFocus = false
                     pendingAuthorFocus = true
+                    viewModel.cycleAuthor(-1)
                 }) else null,
                 onNextSection = if (loggedIn && overlay == null) ({
-                    viewModel.cycleAuthor(1)
+                    pendingAuthorEpoch = DuoFocusController.interactionEpoch()
                     pendingContentFocus = false
                     pendingAuthorFocus = true
+                    viewModel.cycleAuthor(1)
                 }) else null,
             ),
     ) {
@@ -439,7 +474,6 @@ fun DynamicScreen(
             DynamicAuthorRow(
                 authors = state.authors,
                 selectedMid = state.authorMid,
-                rowState = authorRowState,
                 firstFocus = authorFocus,
                 downFocusRequester = firstFocus,
                 focusRequesters = authorFocusers,
@@ -454,7 +488,10 @@ fun DynamicScreen(
                 },
             )
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        DuoAnimatedTabContent(
+            tabKey = state.filter to state.authors.firstOrNull()?.mid,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
             when {
                 !loggedIn -> DuoEmptyState(
                     title = "登录后查看关注动态",
@@ -601,31 +638,99 @@ private fun DynamicHeader(
     onRefresh: () -> Unit,
     focusRequesters: List<FocusRequester> = emptyList(),
 ) {
-    Row(
-        modifier = Modifier
+    val tabRects = remember { mutableStateMapOf<Int, Rect>() }
+    var tabOrigin by remember { mutableStateOf(Offset.Zero) }
+    val selectedIndex = DynamicFilter.entries.indexOf(selectedFilter).coerceAtLeast(0)
+    Box(
+        Modifier
             .fillMaxWidth()
             .height(54.dp)
-            .padding(start = 16.dp, top = 6.dp, end = 10.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .onGloballyPositioned { tabOrigin = it.positionInRoot() }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 16.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "动态",
+                color = DuoPalette.Text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.width(14.dp))
+            DynamicFilter.entries.forEachIndexed { index, filter ->
+                DynamicPrimaryTab(
+                    text = filter.label,
+                    selected = filter == selectedFilter,
+                    focusRequester = focusRequesters.getOrNull(index),
+                    modifier = Modifier.onGloballyPositioned { tabRects[index] = it.boundsInRoot() },
+                    onClick = { onFilterSelected(filter) },
+                )
+                Spacer(Modifier.width(18.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            val refreshPress = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .duoFocusRing(CircleShape)
+                    .duoPressEffect(refreshPress)
+                    .clip(CircleShape)
+                    .duoClickable(enabled = true, interactionSource = refreshPress, onClick = onRefresh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "刷新动态",
+                    tint = DuoPalette.Secondary,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+        DuoSlidingIndicator(
+            bounds = tabRects[selectedIndex],
+            containerOrigin = tabOrigin,
+            color = DuoPalette.Pink,
+            modifier = Modifier.align(Alignment.TopStart),
+            height = 2.dp,
+            bottomInset = 0.dp,
+        )
+    }
+}
+
+@Composable
+private fun DynamicPrimaryTab(
+    text: String,
+    selected: Boolean,
+    focusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val pressSource = remember { MutableInteractionSource() }
+    val tabText by animateColorAsState(
+        targetValue = if (selected) DuoPalette.Pink else DuoPalette.Secondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "dynamicPrimaryText",
+    )
+    Box(
+        modifier = modifier
+            .height(34.dp)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .duoFocusRing(RoundedCornerShape(6.dp))
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+            .padding(horizontal = 1.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = "动态",
-            color = DuoPalette.Text,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
+            text = text,
+            color = tabText,
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
         )
-        Spacer(Modifier.width(14.dp))
-        DynamicFilter.entries.forEachIndexed { index, filter ->
-            DynamicChip(
-                text = filter.label,
-                selected = filter == selectedFilter,
-                focusRequester = focusRequesters.getOrNull(index),
-                onClick = { onFilterSelected(filter) },
-            )
-            Spacer(Modifier.width(6.dp))
-        }
-        Spacer(Modifier.weight(1f))
-        DynamicChip(text = "刷新", selected = false, onClick = onRefresh)
     }
 }
 
@@ -633,7 +738,6 @@ private fun DynamicHeader(
 private fun DynamicAuthorRow(
     authors: List<DynamicAuthorUi>,
     selectedMid: Long?,
-    rowState: LazyListState,
     firstFocus: FocusRequester,
     downFocusRequester: FocusRequester,
     focusRequesters: List<FocusRequester> = emptyList(),
@@ -641,50 +745,93 @@ private fun DynamicAuthorRow(
     onAll: () -> Unit,
     onSelect: (DynamicAuthorUi) -> Unit,
 ) {
-    // L2/R2 can pick an author that is scrolled out of the row; keep the
-    // selected chip visible so the shortcut has visible feedback.
-    LaunchedEffect(selectedMid, authors.size) {
-        val index = if (selectedMid == null) {
-            0
-        } else {
-            authors.indexOfFirst { it.mid == selectedMid } + 1
-        }
-        if (selectedMid == null || index > 0) {
-            rowState.scrollToItem(index)
-        }
+    val scrollState = rememberScrollState()
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val rects = remember { mutableStateMapOf<Int, Rect>() }
+    val localRects = remember { mutableStateMapOf<Int, Rect>() }
+    var viewportWidth by remember { mutableStateOf(0) }
+    val selectedIndex = if (selectedMid == null) {
+        0
+    } else {
+        authors.indexOfFirst { it.mid == selectedMid }.let { if (it >= 0) it + 1 else 0 }
     }
-    LazyRow(
-        state = rowState,
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 12.dp,
-            end = 12.dp,
-            // duoFocusRing draws outside the 30dp chip; leave the full outer
-            // extent inside the LazyRow or the top/bottom of the ring clips.
-            top = 7.dp,
-            bottom = 7.dp,
-        ),
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        item(key = "dynamic_author_all") {
-            DynamicAuthorChip(
-                author = null,
-                selected = selectedMid == null,
-                focusRequester = firstFocus,
-                downFocusRequester = downFocusRequester,
-                onDownToContent = onDownToContent,
-                onClick = onAll,
-            )
+    val edgeMarginPx = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.toPx() }
+    LaunchedEffect(selectedIndex, authors.size, viewportWidth, localRects[selectedIndex]) {
+        val rect = localRects[selectedIndex] ?: return@LaunchedEffect
+        if (viewportWidth <= 0) return@LaunchedEffect
+        val current = scrollState.value.toFloat()
+        val target = when {
+            rect.left - edgeMarginPx < current -> (rect.left - edgeMarginPx).coerceAtLeast(0f)
+            rect.right + edgeMarginPx > current + viewportWidth -> rect.right + edgeMarginPx - viewportWidth
+            else -> current
         }
-        itemsIndexed(authors, key = { _, author -> author.mid }) { index, author ->
-            DynamicAuthorChip(
-                author = author,
-                selected = selectedMid == author.mid,
-                focusRequester = focusRequesters.getOrNull(index + 1),
-                downFocusRequester = downFocusRequester,
-                onDownToContent = onDownToContent,
-                onClick = { onSelect(author) },
-            )
+        if (target != current) runCatching { scrollState.animateScrollTo(target.toInt()) }
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+    ) {
+        DuoFilterRailSurface(Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier.align(Alignment.CenterStart).width(24.dp).height(34.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                DuoFilterLeadIcon()
+            }
+            Box(Modifier.padding(start = 24.dp).fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onSizeChanged { viewportWidth = it.width }
+                        .horizontalScroll(scrollState)
+                ) {
+                    DuoSlidingIndicator(
+                        bounds = rects[selectedIndex],
+                        containerOrigin = origin,
+                        color = DuoPalette.Pink.copy(alpha = 0.15f),
+                        modifier = Modifier.align(Alignment.TopStart),
+                        height = 24.dp,
+                        shape = RoundedCornerShape(50),
+                        borderColor = DuoPalette.Pink.copy(alpha = 0.28f),
+                        borderWidth = 1.dp,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .onGloballyPositioned { origin = it.positionInRoot() },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        DynamicAuthorChip(
+                            author = null,
+                            selected = selectedMid == null,
+                            focusRequester = firstFocus,
+                            downFocusRequester = downFocusRequester,
+                            onDownToContent = onDownToContent,
+                            modifier = Modifier.onGloballyPositioned {
+                                rects[0] = it.boundsInRoot()
+                                localRects[0] = it.boundsInParent()
+                            },
+                            onClick = onAll,
+                        )
+                        authors.forEachIndexed { index, author ->
+                            DynamicAuthorChip(
+                                author = author,
+                                selected = selectedMid == author.mid,
+                                focusRequester = focusRequesters.getOrNull(index + 1),
+                                downFocusRequester = downFocusRequester,
+                                onDownToContent = onDownToContent,
+                                modifier = Modifier.onGloballyPositioned {
+                                    rects[index + 1] = it.boundsInRoot()
+                                    localRects[index + 1] = it.boundsInParent()
+                                },
+                                onClick = { onSelect(author) },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -696,65 +843,45 @@ private fun DynamicAuthorChip(
     focusRequester: FocusRequester? = null,
     downFocusRequester: FocusRequester? = null,
     onDownToContent: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(15.dp)
+    val shape = RoundedCornerShape(50)
+    val pressSource = remember { MutableInteractionSource() }
+    val chipText by animateColorAsState(
+        targetValue = if (selected) DuoPalette.Pink else DuoPalette.Secondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "dynamicAuthorText",
+    )
     Row(
-        modifier = Modifier
-            .height(30.dp)
+        modifier = modifier
+            .height(24.dp)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .then(
-                if (downFocusRequester != null) {
-                    Modifier.focusProperties { down = downFocusRequester }
-                } else {
-                    Modifier
-                }
+                if (downFocusRequester != null) Modifier.focusProperties { down = downFocusRequester }
+                else Modifier
             )
             .then(
                 if (onDownToContent != null) {
                     Modifier.onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown &&
-                            event.key == Key.DirectionDown
-                        ) {
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
                             onDownToContent()
                             true
-                        } else {
-                            false
-                        }
+                        } else false
                     }
-                } else {
-                    Modifier
-                }
+                } else Modifier
             )
             .duoFocusRing(shape)
-            .clip(shape)
-            .background(
-                if (selected) DuoPalette.Pink.copy(alpha = 0.16f)
-                else DuoPalette.SurfaceHigh
-            )
-            .border(
-                width = 1.dp,
-                color = if (selected) DuoPalette.Pink.copy(alpha = 0.7f)
-                else DuoPalette.Outline,
-                shape = shape,
-            )
-            .duoClickable(onClick = onClick)
-            .padding(horizontal = 8.dp),
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+            .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (author == null) {
-            Text(
-                text = "全部 UP",
-                color = if (selected) DuoPalette.Pink else DuoPalette.Secondary,
-                fontSize = 10.sp,
-                maxLines = 1,
-            )
+            Text(text = "全部 UP", color = chipText, fontSize = 10.5.sp, maxLines = 1)
         } else {
             Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(DuoPalette.SurfaceHigh),
+                modifier = Modifier.size(18.dp).clip(CircleShape).background(DuoPalette.SurfaceHigh)
             ) {
                 if (author.face.isNotBlank()) {
                     AsyncImage(
@@ -768,8 +895,8 @@ private fun DynamicAuthorChip(
             Spacer(Modifier.width(5.dp))
             Text(
                 text = author.name,
-                color = if (selected) DuoPalette.Pink else DuoPalette.Secondary,
-                fontSize = 10.sp,
+                color = chipText,
+                fontSize = 10.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 96.dp),
@@ -786,6 +913,22 @@ private fun DynamicChip(
     focusRequester: FocusRequester? = null,
 ) {
     val shape = RoundedCornerShape(14.dp)
+    val pressSource = remember { MutableInteractionSource() }
+    val chipBg by animateColorAsState(
+        targetValue = if (selected) DuoPalette.Pink.copy(alpha = 0.18f) else DuoPalette.SurfaceHigh,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "dynamicChipBg",
+    )
+    val chipBorder by animateColorAsState(
+        targetValue = if (selected) DuoPalette.Pink.copy(alpha = 0.8f) else DuoPalette.Outline,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "dynamicChipBorder",
+    )
+    val chipText by animateColorAsState(
+        targetValue = if (selected) DuoPalette.Pink else DuoPalette.Secondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "dynamicChipText",
+    )
     Box(
         modifier = Modifier
             .height(28.dp)
@@ -793,24 +936,21 @@ private fun DynamicChip(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
             )
             .duoFocusRing(shape)
+            .duoPressEffect(pressSource)
             .clip(shape)
-            .background(
-                if (selected) DuoPalette.Pink.copy(alpha = 0.18f)
-                else DuoPalette.SurfaceHigh
-            )
+            .background(chipBg)
             .border(
                 width = 1.dp,
-                color = if (selected) DuoPalette.Pink.copy(alpha = 0.8f)
-                else DuoPalette.Outline,
+                color = chipBorder,
                 shape = shape,
             )
-            .duoClickable(onClick = onClick)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            color = if (selected) DuoPalette.Pink else DuoPalette.Secondary,
+            color = chipText,
             fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
@@ -831,6 +971,7 @@ private fun DynamicCard(
     onToggleLike: () -> Unit,
 ) {
     var focused by remember(card.id) { mutableStateOf(false) }
+    val pressSource = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -859,17 +1000,22 @@ private fun DynamicCard(
                 } else if (event.key == Key.X || event.key == Key.ButtonX) {
                     onToggleLike()
                     true
+                } else if (event.key == Key.DirectionRight) {
+                    // Cards span the full width; Compose's 2D search otherwise
+                    // jumps from a card to the header refresh chip.
+                    true
                 } else {
                     false
                 }
             }
-            .duoClickable(onClick = onClick)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(vertical = CardFocusClearance),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .duoFocusRing(CardShape, focused = focused)
+                .duoPressEffect(pressSource)
                 .clip(CardShape)
                 .background(DuoPalette.Surface)
                 .padding(12.dp),
@@ -914,6 +1060,7 @@ private fun DynamicAuthorRow(
     showLikeHint: Boolean,
     onToggleLike: () -> Unit,
 ) {
+    val gamepadStyle by GamepadStyleStore.style.collectAsState()
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
@@ -979,7 +1126,7 @@ private fun DynamicAuthorRow(
             if (showLikeHint) {
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    text = "X",
+                    text = gamepadStyle.actionLabel,
                     color = DuoPalette.Tertiary,
                     fontSize = 8.sp,
                     modifier = Modifier
@@ -1341,6 +1488,7 @@ private fun DynamicReaderLayer(
     onOpenGallery: (Int) -> Unit,
     onIndexChange: (Int) -> Unit,
 ) {
+    val gamepadStyle by GamepadStyleStore.style.collectAsState()
     val focus = remember { FocusRequester() }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -1389,9 +1537,9 @@ private fun DynamicReaderLayer(
         session?.setHintOverride(
             when (overlay) {
                 is DynamicOverlay.Detail, is DynamicOverlay.Text -> if (detailTab == 1) {
-                    "LB/RB 正文/评论 · Y 点赞 · 方向键滚动"
+                    "L1/R1 正文/评论 · ${gamepadStyle.actionLabel} 点赞 · 方向键滚动"
                 } else {
-                    "LB/RB 正文/评论 · Y 复制链接 · 方向键滚动"
+                    "L1/R1 正文/评论 · ${gamepadStyle.actionLabel} 复制链接 · 方向键滚动"
                 }
                 is DynamicOverlay.Gallery ->
                     "R2/L2 缩放 · 左摇杆/拖动移动 · 方向键切换"
@@ -1401,8 +1549,11 @@ private fun DynamicReaderLayer(
     }
 
     LaunchedEffect(overlay.card.id, overlay.kind) {
-        delay(40L)
-        runCatching { focus.requestPageFocus() }
+        requestDuoFocusWhenReady(
+            focus,
+            DuoFocusController.interactionEpoch(),
+            allowRailLocked = true,
+        )
     }
     // imageIndex is part of the key: B from the gallery must restore the
     // currently shown picture, not the index captured when the gallery opened.
@@ -1586,6 +1737,7 @@ private fun DynamicCommentsOverlay(
     sentNotice: String? = null,
     onSentNotice: (String?) -> Unit = {},
 ) {
+    val gamepadStyle by GamepadStyleStore.style.collectAsState()
     val repository = remember { BilibiliRepository() }
     val scope = rememberCoroutineScope()
     val firstFocus = remember { FocusRequester() }
@@ -1593,6 +1745,7 @@ private fun DynamicCommentsOverlay(
     val composeFocus = remember { FocusRequester() }
     val composerState = rememberDuoTextFieldState()
     val deleteConfirmFocus = remember { FocusRequester() }
+    var commentsFocusEpoch by remember(card.id) { mutableLongStateOf(-1L) }
     val keyboard = LocalSoftwareKeyboardController.current
     var draft by remember(card.id) { mutableStateOf("") }
     var sending by remember(card.id) { mutableStateOf(false) }
@@ -1640,12 +1793,18 @@ private fun DynamicCommentsOverlay(
         loadingMore = false
     }
 
-    LaunchedEffect(card.id) { load(1) }
+    LaunchedEffect(card.id) {
+        commentsFocusEpoch = DuoFocusController.interactionEpoch()
+        load(1)
+    }
     LaunchedEffect(comments.size) {
         if (comments.isNotEmpty() && !focusedOnce) {
             focusedOnce = true
-            delay(80L)
-            runCatching { firstFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(
+                firstFocus,
+                commentsFocusEpoch,
+                allowRailLocked = true,
+            )
         }
     }
     fun submitComment() {
@@ -1665,7 +1824,11 @@ private fun DynamicCommentsOverlay(
                     onSentRpid(it.rpid.takeIf { rpid -> rpid > 0L })
                     onSentNotice(it.successToast.ifBlank { "评论已提交" })
                     load(1)
-                    runCatching { composeFocus.requestPageFocus() }
+                    DuoFocusController.requestIfUninterrupted(
+                        composeFocus,
+                        DuoFocusController.interactionEpoch(),
+                        allowRailLocked = true,
+                    )
                     // 评论索引有延迟，稍后再拉一次，避免要手动刷新才看到。
                     delay(700L)
                     load(1)
@@ -1687,7 +1850,11 @@ private fun DynamicCommentsOverlay(
                     deleteError = null
                     comments = comments.filterNot { it.rpid == comment.rpid }
                     load(1)
-                    runCatching { firstFocus.requestPageFocus() }
+                    DuoFocusController.requestIfUninterrupted(
+                        firstFocus,
+                        DuoFocusController.interactionEpoch(),
+                        allowRailLocked = true,
+                    )
                 }
                 .onFailure { deleteError = it.message ?: "删除失败" }
             deleting = false
@@ -1696,8 +1863,11 @@ private fun DynamicCommentsOverlay(
 
     val composerActive = fieldFocused || sendFocused || recallFocused
     suspend fun restoreCommentFocus() {
-        delay(60L)
-        runCatching { firstFocus.requestPageFocus() }
+        requestDuoFocusWhenReady(
+            firstFocus,
+            DuoFocusController.interactionEpoch(),
+            allowRailLocked = true,
+        )
     }
     LaunchedEffect(deleteTarget, composerActive) {
         onComposerDismiss(
@@ -1727,8 +1897,11 @@ private fun DynamicCommentsOverlay(
     }
     LaunchedEffect(deleteTarget) {
         if (deleteTarget != null) {
-            delay(60L)
-            runCatching { deleteConfirmFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(
+                deleteConfirmFocus,
+                DuoFocusController.interactionEpoch(),
+                allowRailLocked = true,
+            )
         }
     }
 
@@ -1801,12 +1974,12 @@ private fun DynamicCommentsOverlay(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "${card.authorName} · ${formatCount(card.commentCount.toLong())} 条 · Y 点赞",
+                        text = "${card.authorName} · ${formatCount(card.commentCount.toLong())} 条 · ${gamepadStyle.actionLabel} 点赞",
                         color = DuoPalette.Tertiary,
                         fontSize = 10.sp,
                     )
                 }
-                Text("A 返回", color = DuoPalette.Tertiary, fontSize = 10.sp)
+                Text("${gamepadStyle.backLabel} 返回", color = DuoPalette.Tertiary, fontSize = 10.sp)
             }
         }
         if (deleteTarget != null) {
@@ -2155,6 +2328,7 @@ private fun ReaderHeader(
     onBack: () -> Unit,
     onShare: (() -> Unit)? = null,
 ) {
+    val gamepadStyle by GamepadStyleStore.style.collectAsState()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2203,7 +2377,7 @@ private fun ReaderHeader(
             )
             Spacer(Modifier.width(8.dp))
         }
-        Text("A 返回", color = DuoPalette.Tertiary, fontSize = 10.sp)
+        Text("${gamepadStyle.backLabel} 返回", color = DuoPalette.Tertiary, fontSize = 10.sp)
     }
 }
 
@@ -2221,6 +2395,7 @@ private fun DynamicDetailOverlay(
     commentsTabFocus: FocusRequester,
     commentsContent: @Composable () -> Unit,
 ) {
+    val gamepadStyle by GamepadStyleStore.style.collectAsState()
     Column(Modifier.fillMaxSize().background(DuoPalette.Bg)) {
         ReaderHeader(
             title = "动态详情",
@@ -2237,10 +2412,11 @@ private fun DynamicDetailOverlay(
             ReaderTab("评论 ${formatCount(card.commentCount.toLong())}", tab == 1, commentsTabFocus) { onTab(1) }
         }
         LaunchedEffect(tab) {
-            delay(80L)
-            runCatching {
-                if (tab == 0) bodyTabFocus.requestPageFocus() else commentsTabFocus.requestPageFocus()
-            }
+            requestDuoFocusWhenReady(
+                if (tab == 0) bodyTabFocus else commentsTabFocus,
+                DuoFocusController.interactionEpoch(),
+                allowRailLocked = true,
+            )
         }
         if (tab == 1) {
             commentsContent()
@@ -2312,7 +2488,7 @@ private fun DynamicDetailOverlay(
                         fontSize = 11.sp,
                     )
                     Spacer(Modifier.weight(1f))
-                    Text("B 查看大图", color = DuoPalette.Pink, fontSize = 10.sp)
+                    Text("${gamepadStyle.confirmLabel} 查看大图", color = DuoPalette.Pink, fontSize = 10.sp)
                 }
                 Spacer(Modifier.height(6.dp))
                 DetailImageGrid(
@@ -2323,12 +2499,6 @@ private fun DynamicDetailOverlay(
             }
             Spacer(Modifier.height(12.dp))
             DynamicStatsRow(card, showLike = true, onComments = { onTab(1) })
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "方向键滚动 · LB/RB 切换 正文/评论 · Y 复制链接 · A 返回",
-                color = DuoPalette.Tertiary,
-                fontSize = 10.sp,
-            )
             Spacer(Modifier.height(16.dp))
         }
         }
@@ -2427,6 +2597,7 @@ private fun DynamicGalleryOverlay(
     onIndexChange: (Int) -> Unit,
     onShare: () -> Unit,
 ) {
+    val gamepadStyle by GamepadStyleStore.style.collectAsState()
     val count = card.images.size
     Column(Modifier.fillMaxSize().background(DuoPalette.Bg)) {
         ReaderHeader(
@@ -2504,6 +2675,17 @@ private fun DynamicGalleryOverlay(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 card.images.forEachIndexed { index, url ->
+                    val selected = index == imageIndex
+                    val thumbBorderWidth by animateDpAsState(
+                        targetValue = if (selected) 2.dp else 1.dp,
+                        animationSpec = tween(DuoMotion.STATE_MS),
+                        label = "galleryThumbBorder",
+                    )
+                    val thumbBorderColor by animateColorAsState(
+                        targetValue = if (selected) DuoPalette.Text else DuoPalette.Outline,
+                        animationSpec = tween(DuoMotion.STATE_MS),
+                        label = "galleryThumbColor",
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -2511,9 +2693,8 @@ private fun DynamicGalleryOverlay(
                             .clip(RoundedCornerShape(6.dp))
                             .background(DuoPalette.SurfaceHigh)
                             .border(
-                                width = if (index == imageIndex) 2.dp else 1.dp,
-                                color = if (index == imageIndex) DuoPalette.Text
-                                else DuoPalette.Outline,
+                                width = thumbBorderWidth,
+                                color = thumbBorderColor,
                                 shape = RoundedCornerShape(6.dp),
                             )
                             .pointerInput(index) {
@@ -2532,9 +2713,9 @@ private fun DynamicGalleryOverlay(
         }
         Text(
             text = if (count > 1) {
-                "A 返回详情 · 方向键切换 · R2/L2 缩放 · 左摇杆/拖动移动 · 双指缩放"
+                "${gamepadStyle.backLabel} 返回详情 · 方向键切换 · R2/L2 缩放 · 左摇杆/拖动移动 · 双指缩放"
             } else {
-                "A 返回详情 · R2/L2 缩放 · 左摇杆/拖动移动 · 双指缩放"
+                "${gamepadStyle.backLabel} 返回详情 · R2/L2 缩放 · 左摇杆/拖动移动 · 双指缩放"
             },
             color = DuoPalette.Tertiary,
             fontSize = 9.sp,
@@ -2589,10 +2770,11 @@ private fun DynamicTextOverlay(
             ) { onTab(1) }
         }
         LaunchedEffect(tab) {
-            delay(80L)
-            runCatching {
-                if (tab == 0) bodyTabFocus.requestPageFocus() else commentsTabFocus.requestPageFocus()
-            }
+            requestDuoFocusWhenReady(
+                if (tab == 0) bodyTabFocus else commentsTabFocus,
+                DuoFocusController.interactionEpoch(),
+                allowRailLocked = true,
+            )
         }
         if (tab == 1) {
             commentsContent()
@@ -2646,12 +2828,6 @@ private fun DynamicTextOverlay(
             }
             Spacer(Modifier.height(16.dp))
             DynamicStatsRow(card, showLike = true)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "方向键滚动 · LB/RB 切换 正文/评论 · Y 复制链接 · A 返回列表",
-                color = DuoPalette.Tertiary,
-                fontSize = 10.sp,
-            )
             Spacer(Modifier.height(16.dp))
         }
         }
@@ -2706,7 +2882,7 @@ private fun DynamicCardUi.toTopPreview(): TopPreviewUi {
         coverFit = video == null && !image.isNullOrBlank(),
         eyebrow = "● 动态预览",
         ownerLabel = "UP 主",
-        actionHint = if (video != null) "开始播放 · A 返回" else "仅预览 · A 返回",
+        actionHint = if (video != null) "开始播放" else "仅预览",
     )
 }
 

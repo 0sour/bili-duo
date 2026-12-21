@@ -2,6 +2,13 @@
 
 package cn.xfangfang.biliduo.ui.player
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -101,6 +108,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -166,6 +174,15 @@ import cn.xfangfang.biliduo.ui.duo.duoTextFieldNavigation
 import cn.xfangfang.biliduo.ui.duo.rememberDuoTextFieldState
 import cn.xfangfang.biliduo.ui.duo.restoreDuoFocus
 import cn.xfangfang.biliduo.ui.duo.restoreDuoFocusNow
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.GamepadHintText
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
+import cn.xfangfang.biliduo.ui.duo.rememberDuoAnimatedProgress
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabContent
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabColumn
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.duo.readWindowBrightness
 import cn.xfangfang.biliduo.util.fixPic
 import cn.xfangfang.biliduo.util.saveScreenshot
@@ -173,6 +190,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableStateMapOf
+import cn.xfangfang.biliduo.ui.duo.DuoSlidingIndicator
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 
 private val LocalHudOverlay = staticCompositionLocalOf { false }
 
@@ -404,6 +429,7 @@ fun PlayerConsoleScreen(
     var seekDrag by remember { mutableStateOf<Float?>(null) }
     val playFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
+    RegisterDuoPrimaryFocus("player_primary", playFocus)
     val sliderFocus = remember { FocusRequester() }
     val tabFocus = remember { List(5) { FocusRequester() } }
     val seasonFirstFocus = remember { FocusRequester() }
@@ -487,12 +513,12 @@ fun PlayerConsoleScreen(
         val previous = observedOverlay
         observedOverlay = overlay
         if (previous != null && overlay == null) {
-            val target = pendingOverlayFocus ?: playFocus
+            val target = pendingOverlayFocus ?: if (singleScreen) null else playFocus
             pendingOverlayFocus = null
             // Immediate restore keeps a quick Down after B on the opener and
             // moves it to the next row. The old 300ms retry snapped the ring
             // back to the opener after the user had already moved.
-            restoreDuoFocus(target)
+            if (target != null) restoreDuoFocus(target)
         }
     }
     var nextCursor by remember(aid) { mutableIntStateOf(0) }
@@ -642,8 +668,11 @@ fun PlayerConsoleScreen(
                     lastSentCid = 0L
                     toast("弹幕已撤回")
                     vm.refreshDanmaku()
-                    delay(120)
-                    runCatching { danmakuSendFocus.requestFocus() }
+                    requestDuoFocusWhenReady(
+                        danmakuSendFocus,
+                        DuoFocusController.interactionEpoch(),
+                        allowRailLocked = true,
+                    )
                 }
                 .onFailure { error ->
                     recallingDanmaku = false
@@ -784,16 +813,17 @@ fun PlayerConsoleScreen(
     }
 
     LaunchedEffect(focusEpoch) {
-        delay(120L)
         if (session.mode.value == DuoMode.PLAYER && overlay == null) {
-            val result = runCatching { playFocus.requestFocus() }
-            if (result.isSuccess) initialFocusApplied = true
+            val epoch = DuoFocusController.interactionEpoch()
+            val ok = requestDuoFocusWhenReady(
+                playFocus,
+                epoch,
+                allowRailLocked = true,
+                maxFrames = 4,
+            )
+            if (ok) initialFocusApplied = true
             if (BuildConfig.DEBUG) {
-                Log.d(
-                    BilibiliApp.TAG,
-                    "PlayerConsole: focus play result=${result.isSuccess} " +
-                        "error=${result.exceptionOrNull()?.message}",
-                )
+                Log.d(BilibiliApp.TAG, "PlayerConsole: focus play result=$ok")
             }
         }
     }
@@ -801,10 +831,13 @@ fun PlayerConsoleScreen(
     // fail. Focus it once media becomes active, but never steal focus later.
     LaunchedEffect(playback.isActive) {
         if (!initialFocusApplied && playback.isActive) {
-            delay(120L)
-            if (runCatching { playFocus.requestFocus() }.isSuccess) {
-                initialFocusApplied = true
-            }
+            val ok = requestDuoFocusWhenReady(
+                playFocus,
+                DuoFocusController.interactionEpoch(),
+                allowRailLocked = true,
+                maxFrames = 4,
+            )
+            if (ok) initialFocusApplied = true
         }
     }
     // Same safety net as the top screen: if the XML fetch was never scheduled
@@ -967,7 +1000,7 @@ fun PlayerConsoleScreen(
         commentReplyTarget = target
         commentReplyRoot = root ?: target
         commentSendError = null
-        pendingOverlayFocus = tabFocus[0]
+        pendingOverlayFocus = commentComposeFocus
         session.openOverlay(DuoOverlay.COMMENT_SEND)
     }
 
@@ -1044,7 +1077,7 @@ fun PlayerConsoleScreen(
         }
         commentDeleteTarget = comment
         commentDeleteError = null
-        pendingOverlayFocus = tabFocus[0]
+        pendingOverlayFocus = commentComposeFocus
         session.openOverlay(DuoOverlay.COMMENT_DELETE)
     }
 
@@ -1296,7 +1329,7 @@ fun PlayerConsoleScreen(
         downloadQuality = ui.currentQuality ?: ui.availableQualities.firstOrNull()
         downloadRange = 0
         downloadPicked = emptySet()
-        pendingOverlayFocus = null
+        pendingOverlayFocus = downloadFocus
         session.openOverlay(DuoOverlay.DOWNLOAD)
     }
 
@@ -1382,10 +1415,15 @@ fun PlayerConsoleScreen(
      * L1/R1, so put the ring on the first visible tab once the layout settles.
      */
     fun restoreTabFocusSoon() {
+        val target = if (singleScreen) TAB_COMMENTS else TAB_INTRO
+        val epoch = DuoFocusController.interactionEpoch()
         scope.launch {
-            delay(150L)
-            val target = if (singleScreen) TAB_COMMENTS else TAB_INTRO
-            runCatching { tabFocus[target].requestFocus() }
+            requestDuoFocusWhenReady(
+                tabFocus[target],
+                epoch,
+                allowRailLocked = true,
+                maxFrames = 4,
+            )
         }
     }
 
@@ -1402,9 +1440,14 @@ fun PlayerConsoleScreen(
     fun cycleTab(step: Int) {
         val next = cyclePlayerTab(selectedTab, step, singleScreen, hasSeason)
         selectedTab = next
+        val epoch = DuoFocusController.interactionEpoch()
         scope.launch {
-            delay(80L)
-            runCatching { tabFocus[next].requestFocus() }
+            requestDuoFocusWhenReady(
+                tabFocus[next],
+                epoch,
+                allowRailLocked = true,
+                maxFrames = 4,
+            )
         }
     }
 
@@ -1420,7 +1463,12 @@ fun PlayerConsoleScreen(
     val nextPage = if (hasNext) ui.pages[currentIndex + 1] else null
     val info = ui.videoInfo
     val duration = playback.durationMs.coerceAtLeast(1L)
-    val sliderValue = seekDrag ?: playback.positionMs.coerceIn(0L, duration).toFloat()
+    val rawPosition = playback.positionMs.coerceIn(0L, duration).toFloat()
+    val smoothPosition = rememberDuoAnimatedProgress(
+        target = rawPosition,
+        resetKey = ui.currentPage?.cid,
+    )
+    val sliderValue = seekDrag ?: smoothPosition
 
     @Composable
     fun ConsoleLeftPane() {
@@ -1937,16 +1985,6 @@ fun PlayerConsoleScreen(
                     )
                 }
 
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "方向键选择 · ${gamepadStyle.confirmLabel} 确认 · " +
-                        "${gamepadStyle.backLabel} 返回\n" +
-                        "LB/RB 切 tab · L2/R2 按住快退/快进 · " +
-                        "${gamepadStyle.actionLabel} 弹幕 · START 弹幕/字幕",
-                    color = DuoTextTertiary,
-                    fontSize = 9.5.sp,
-                    lineHeight = 14.sp,
-                )
             }
 
     }
@@ -1974,11 +2012,12 @@ fun PlayerConsoleScreen(
                 // The right pane's top edge: Up stays here instead of jumping
                 // back to the left column.
                 val tabUp = Modifier.focusProperties { up = FocusRequester.Cancel }
+                val tabRects = remember { mutableStateMapOf<Int, Rect>() }
+                var tabOrigin by remember { mutableStateOf(Offset.Zero) }
+                Box(Modifier.fillMaxWidth().onGloballyPositioned { tabOrigin = it.positionInRoot() }) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        // Keep 6dp below the 34dp tabs so the ring does not
-                        // collide with the divider/content underneath.
                         .height(46.dp)
                         .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.Bottom,
@@ -1990,7 +2029,7 @@ fun PlayerConsoleScreen(
                         ConsoleTab(
                             text = "简介",
                             selected = selectedTab == TAB_INTRO,
-                            modifier = tabUp,
+                            modifier = tabUp.onGloballyPositioned { tabRects[TAB_INTRO] = it.boundsInRoot() },
                             focusRequester = tabFocus[TAB_INTRO],
                             onClick = { selectedTab = TAB_INTRO },
                         )
@@ -1999,21 +2038,21 @@ fun PlayerConsoleScreen(
                         text = "评论",
                         count = ui.videoInfo?.stat?.reply ?: 0L,
                         selected = selectedTab == TAB_COMMENTS,
-                        modifier = tabUp,
+                        modifier = tabUp.onGloballyPositioned { tabRects[TAB_COMMENTS] = it.boundsInRoot() },
                         focusRequester = tabFocus[TAB_COMMENTS],
                         onClick = { selectedTab = TAB_COMMENTS },
                     )
                     ConsoleTab(
                         text = if (ui.isPgc) "选集" else "分P",
                         selected = selectedTab == TAB_PARTS,
-                        modifier = tabUp,
+                        modifier = tabUp.onGloballyPositioned { tabRects[TAB_PARTS] = it.boundsInRoot() },
                         focusRequester = tabFocus[TAB_PARTS],
                         onClick = { selectedTab = TAB_PARTS },
                     )
                     ConsoleTab(
                         text = "推荐",
                         selected = selectedTab == TAB_RELATED,
-                        modifier = tabUp,
+                        modifier = tabUp.onGloballyPositioned { tabRects[TAB_RELATED] = it.boundsInRoot() },
                         focusRequester = tabFocus[TAB_RELATED],
                         onClick = { selectedTab = TAB_RELATED },
                     )
@@ -2025,7 +2064,7 @@ fun PlayerConsoleScreen(
                             modifier = Modifier.focusProperties {
                                 up = FocusRequester.Cancel
                                 down = seasonFirstFocus
-                            },
+                            }.onGloballyPositioned { tabRects[TAB_SEASON] = it.boundsInRoot() },
                             focusRequester = tabFocus[TAB_SEASON],
                             onClick = { selectedTab = TAB_SEASON },
                         )
@@ -2038,9 +2077,20 @@ fun PlayerConsoleScreen(
                         })
                     }
                 }
+                DuoSlidingIndicator(
+                    bounds = tabRects[selectedTab],
+                    containerOrigin = tabOrigin,
+                    color = DuoPink,
+                    modifier = Modifier.align(Alignment.TopStart),
+                    height = 2.5.dp,
+                )
+                }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(DuoDivider))
 
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                DuoAnimatedTabContent(
+                    tabKey = selectedTab,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) {
                     when (selectedTab) {
                         TAB_COMMENTS -> CommentsTab(
                             comments = comments,
@@ -2280,8 +2330,14 @@ fun PlayerConsoleScreen(
                                 singleMenuTab = 2
                                 singleMenuOpen = true
                             },
-                            onQuality = { session.openOverlay(DuoOverlay.QUALITY) },
-                            onSpeed = { openSpeedOverlay() },
+                            onQuality = {
+                                pendingOverlayFocus = null
+                                session.openOverlay(DuoOverlay.QUALITY)
+                            },
+                            onSpeed = {
+                                pendingOverlayFocus = null
+                                openSpeedOverlay()
+                            },
                             onOpenMenu = {
                                 singleMenuTab = 0
                                 singleMenuOpen = true
@@ -2329,14 +2385,20 @@ fun PlayerConsoleScreen(
                                     value = ui.currentQuality?.description ?: "自动",
                                     chevron = true,
                                     hudStyle = singleFullscreen,
-                                    onClick = { session.openOverlay(DuoOverlay.QUALITY) },
+                                    onClick = {
+                                        pendingOverlayFocus = null
+                                        session.openOverlay(DuoOverlay.QUALITY)
+                                    },
                                 )
                                 SingleMenuActionRow(
                                     label = "倍速",
                                     value = videoSpeedLabel(playback.speed),
                                     chevron = true,
                                     hudStyle = singleFullscreen,
-                                    onClick = { openSpeedOverlay() },
+                                    onClick = {
+                                        pendingOverlayFocus = null
+                                        openSpeedOverlay()
+                                    },
                                 )
                                 SingleMenuActionRow(
                                     label = "音轨",
@@ -2345,6 +2407,7 @@ fun PlayerConsoleScreen(
                                     hudStyle = singleFullscreen,
                                     onClick = {
                                         pendingSettingsSection = 2
+                                        pendingOverlayFocus = null
                                         session.openOverlay(DuoOverlay.SETTINGS)
                                     },
                                 )
@@ -2757,6 +2820,7 @@ fun PlayerConsoleScreen(
                         }
                         android.view.KeyEvent.KEYCODE_BUTTON_START,
                         android.view.KeyEvent.KEYCODE_MENU -> {
+                            pendingOverlayFocus = if (singleScreen) null else settingsFocus
                             session.openOverlay(DuoOverlay.SETTINGS)
                             true
                         }
@@ -2820,7 +2884,11 @@ fun PlayerConsoleScreen(
         }
     }
 
-    if (overlay == DuoOverlay.QUALITY) {
+    AnimatedVisibility(
+        visible = overlay == DuoOverlay.QUALITY,
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+    ) {
         val selectedIndex = ui.availableQualities
             .indexOfFirst { it.quality == ui.currentQuality?.quality }
             .coerceAtLeast(0)
@@ -2838,14 +2906,12 @@ fun PlayerConsoleScreen(
             }
         }
         LaunchedEffect(focusEpoch, ui.availableQualities.size) {
-            delay(120L)
-            runCatching {
-                if (ui.availableQualities.isEmpty()) {
-                    qualityCloseFocus.requestFocus()
-                } else {
-                    qualityRowFocus.requestFocus()
-                }
-            }
+            val target = if (ui.availableQualities.isEmpty()) qualityCloseFocus else qualityRowFocus
+            requestDuoFocusWhenReady(
+                target,
+                DuoFocusController.interactionEpoch(),
+                allowRailLocked = true,
+            )
         }
         OverlayCard(
             title = "清晰度",
@@ -2895,7 +2961,11 @@ fun PlayerConsoleScreen(
         }
     }
 
-    if (overlay == DuoOverlay.VOLUME) {
+    AnimatedVisibility(
+        visible = overlay == DuoOverlay.VOLUME,
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+    ) {
         val volumeValues = listOf(0f, 0.25f, 0.5f, 0.75f, 1f)
         DuoChoiceOverlay(
             request = DuoChoiceRequest(
@@ -2916,15 +2986,22 @@ fun PlayerConsoleScreen(
         )
     }
 
-    if (overlay == DuoOverlay.SPEED) {
+    AnimatedVisibility(
+        visible = overlay == DuoOverlay.SPEED,
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+    ) {
         val speedIndex = speedOptions
             .indexOfFirst { kotlin.math.abs(playback.speed - it) < 0.01f }
             .coerceAtLeast(0)
         val speedRowFocus = remember { FocusRequester() }
         var speedFocusedRow by remember { mutableStateOf(speedIndex) }
         LaunchedEffect(focusEpoch) {
-            delay(120L)
-            runCatching { speedRowFocus.requestFocus() }
+            requestDuoFocusWhenReady(
+                speedRowFocus,
+                DuoFocusController.interactionEpoch(),
+                allowRailLocked = true,
+            )
         }
         OverlayCard(
             title = "倍速",
@@ -2956,11 +3033,18 @@ fun PlayerConsoleScreen(
         }
     }
 
-    if (overlay == DuoOverlay.VIP_GUIDE) {
+    AnimatedVisibility(
+        visible = overlay == DuoOverlay.VIP_GUIDE,
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+    ) {
         val vipFocus = remember { FocusRequester() }
         LaunchedEffect(focusEpoch) {
-            delay(120L)
-            runCatching { vipFocus.requestFocus() }
+            requestDuoFocusWhenReady(
+                vipFocus,
+                DuoFocusController.interactionEpoch(),
+                allowRailLocked = true,
+            )
         }
         OverlayCard(
             title = "大会员专享",
@@ -2999,7 +3083,11 @@ fun PlayerConsoleScreen(
         }
     }
 
-    if (overlay == DuoOverlay.DOWNLOAD) {
+    AnimatedVisibility(
+        visible = overlay == DuoOverlay.DOWNLOAD,
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+    ) {
         val selectedQuality = downloadQuality ?: ui.currentQuality
         val qualityFocus = remember { FocusRequester() }
         val startFocus = remember { FocusRequester() }
@@ -3007,14 +3095,12 @@ fun PlayerConsoleScreen(
         val firstPartFocus = remember { FocusRequester() }
         var downloadStartFocused by remember { mutableStateOf(false) }
         LaunchedEffect(focusEpoch) {
-            delay(120L)
-            runCatching {
-                if (ui.availableQualities.isEmpty()) {
-                    startFocus.requestFocus()
-                } else {
-                    qualityFocus.requestFocus()
-                }
-            }
+            val target = if (ui.availableQualities.isEmpty()) startFocus else qualityFocus
+            requestDuoFocusWhenReady(
+                target,
+                DuoFocusController.interactionEpoch(),
+                allowRailLocked = true,
+            )
         }
         OverlayCard(
             title = "下载视频",
@@ -3212,15 +3298,22 @@ fun PlayerConsoleScreen(
         }
     }
 
-    if (overlay == DuoOverlay.COIN) {
+    AnimatedVisibility(
+        visible = overlay == DuoOverlay.COIN,
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+    ) {
         val firstOptionFocus = remember { FocusRequester() }
         val secondOptionFocus = remember { FocusRequester() }
         val confirmFocus = remember { FocusRequester() }
         val remaining = (2 - (coinsGiven ?: 0)).coerceAtLeast(1)
         val amount = coinChoice.coerceIn(1, remaining)
         LaunchedEffect(focusEpoch) {
-            delay(120L)
-            runCatching { firstOptionFocus.requestFocus() }
+            requestDuoFocusWhenReady(
+                firstOptionFocus,
+                DuoFocusController.interactionEpoch(),
+                allowRailLocked = true,
+            )
         }
         OverlayCard(
             title = "投币",
@@ -3272,15 +3365,21 @@ fun PlayerConsoleScreen(
         }
     }
 
-    if (overlay == DuoOverlay.FAVORITE) {
+    AnimatedVisibility(
+        visible = overlay == DuoOverlay.FAVORITE,
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+    ) {
         val firstFolderFocus = remember { FocusRequester() }
         val favCloseFocus = remember { FocusRequester() }
         LaunchedEffect(focusEpoch, favFoldersLoading, favFolders.size) {
-            delay(120L)
             if (!favFoldersLoading) {
-                runCatching {
-                    if (favFolders.isEmpty()) favCloseFocus.requestFocus() else firstFolderFocus.requestFocus()
-                }
+                val target = if (favFolders.isEmpty()) favCloseFocus else firstFolderFocus
+                requestDuoFocusWhenReady(
+                    target,
+                    DuoFocusController.interactionEpoch(),
+                    allowRailLocked = true,
+                )
             }
         }
         OverlayCard(
@@ -3326,7 +3425,11 @@ fun PlayerConsoleScreen(
         }
     }
 
-    if (overlay == DuoOverlay.SETTINGS) {
+    AnimatedVisibility(
+        visible = overlay == DuoOverlay.SETTINGS,
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+    ) {
         val danmakuFirstFocus = remember { FocusRequester() }
         val subtitleFirstFocus = remember { FocusRequester() }
         val audioFirstFocus = remember { FocusRequester() }
@@ -3364,19 +3467,17 @@ fun PlayerConsoleScreen(
 
         fun selectSection(section: Int, focusContent: Boolean) {
             settingsSection = section
+            val epoch = DuoFocusController.interactionEpoch()
+            val target = when {
+                !focusContent -> sectionTabFocus[section]
+                section == 0 -> danmakuFirstFocus
+                section == 1 && hasSubtitles -> subtitleFirstFocus
+                section == 2 && ui.availableAudioTracks.isNotEmpty() -> audioFirstFocus
+                section == 3 -> playFirstFocus
+                else -> sectionTabFocus[section]
+            }
             scope.launch {
-                delay(80L)
-                runCatching {
-                    when {
-                        !focusContent -> sectionTabFocus[section].requestFocus()
-                        section == 0 -> danmakuFirstFocus.requestFocus()
-                        section == 1 && hasSubtitles -> subtitleFirstFocus.requestFocus()
-                        section == 2 && ui.availableAudioTracks.isNotEmpty() ->
-                            audioFirstFocus.requestFocus()
-                        section == 3 -> playFirstFocus.requestFocus()
-                        else -> sectionTabFocus[section].requestFocus()
-                    }
-                }
+                requestDuoFocusWhenReady(target, epoch, allowRailLocked = true, maxFrames = 4)
             }
         }
 
@@ -3399,23 +3500,22 @@ fun PlayerConsoleScreen(
         }
 
         LaunchedEffect(focusEpoch, settingsPage) {
-            delay(120L)
-            when (settingsPage) {
-                2 -> {
-                    runCatching { blockedFieldFocus.requestFocus() }
-                    delay(60L)
-                    DuoImeState.onShown()
-                    keyboard?.show()
-                }
-                3 -> {
-                    runCatching { regexFieldFocus.requestFocus() }
-                    delay(60L)
-                    DuoImeState.onShown()
-                    keyboard?.show()
-                }
-                1 -> runCatching { filterFirstFocus.requestFocus() }
-                4 -> runCatching { authorFirstFocus.requestFocus() }
-                else -> runCatching { danmakuFirstFocus.requestFocus() }
+            val target = when (settingsPage) {
+                2 -> blockedFieldFocus
+                3 -> regexFieldFocus
+                1 -> filterFirstFocus
+                4 -> authorFirstFocus
+                else -> danmakuFirstFocus
+            }
+            requestDuoFocusWhenReady(
+                target,
+                DuoFocusController.interactionEpoch(),
+                allowRailLocked = true,
+                maxFrames = 4,
+            )
+            if (settingsPage == 2 || settingsPage == 3) {
+                DuoImeState.onShown()
+                keyboard?.show()
             }
         }
         LaunchedEffect(settingsPage) {
@@ -3689,6 +3789,9 @@ fun PlayerConsoleScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                 ) {
+                    val sectionRects = remember { mutableStateMapOf<Int, Rect>() }
+                    var sectionOrigin by remember { mutableStateOf(Offset.Zero) }
+                    Box(Modifier.fillMaxWidth().onGloballyPositioned { sectionOrigin = it.positionInRoot() }) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -3700,6 +3803,7 @@ fun PlayerConsoleScreen(
                             focusRequester = sectionTabFocus[0],
                             downFocus = danmakuFirstFocus,
                             onClick = { selectSection(0, focusContent = true) },
+                            modifier = Modifier.onGloballyPositioned { sectionRects[0] = it.boundsInRoot() },
                             onKeyEvent = { event -> handleSectionKey(event, 0) },
                         )
                         SettingsSectionTab(
@@ -3712,6 +3816,7 @@ fun PlayerConsoleScreen(
                                 FocusRequester.Cancel
                             },
                             onClick = { selectSection(1, focusContent = true) },
+                            modifier = Modifier.onGloballyPositioned { sectionRects[1] = it.boundsInRoot() },
                             onKeyEvent = { event -> handleSectionKey(event, 1) },
                         )
                         SettingsSectionTab(
@@ -3724,6 +3829,7 @@ fun PlayerConsoleScreen(
                                 FocusRequester.Cancel
                             },
                             onClick = { selectSection(2, focusContent = true) },
+                            modifier = Modifier.onGloballyPositioned { sectionRects[2] = it.boundsInRoot() },
                             onKeyEvent = { event -> handleSectionKey(event, 2) },
                         )
                         SettingsSectionTab(
@@ -3732,16 +3838,30 @@ fun PlayerConsoleScreen(
                             focusRequester = sectionTabFocus[3],
                             downFocus = playFirstFocus,
                             onClick = { selectSection(3, focusContent = true) },
+                            modifier = Modifier.onGloballyPositioned { sectionRects[3] = it.boundsInRoot() },
                             onKeyEvent = { event -> handleSectionKey(event, 3) },
                         )
                     }
-                    Text(
-                        text = "L1/R1 切标签 · 方向键选择 · ${gamepadStyle.backLabel} 关闭",
+                        DuoSlidingIndicator(
+                            bounds = sectionRects[settingsSection],
+                            containerOrigin = sectionOrigin,
+                            color = DuoPink,
+                            modifier = Modifier.align(Alignment.TopStart),
+                            height = 2.dp,
+                            horizontalInset = 4.dp,
+                            bottomInset = 3.dp,
+                        )
+                    }
+                    GamepadHintText(
+                        text = "L1/R1 切标签",
+                        style = gamepadStyle,
                         color = DuoTextTertiary,
                         fontSize = 9.sp,
+                        keycapSize = 15.dp,
                         modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
                     )
                     Spacer(Modifier.height(2.dp))
+                    DuoAnimatedTabColumn(tabKey = settingsSection) {
                     if (settingsSection == 0) {
                         DanmakuSettingRow(
                             label = "显示弹幕",
@@ -4037,6 +4157,7 @@ fun PlayerConsoleScreen(
                             modifier = Modifier.focusProperties { down = FocusRequester.Cancel },
                         )
                     }
+                    }
                 }
             }
         }
@@ -4044,7 +4165,11 @@ fun PlayerConsoleScreen(
         }
     }
 
-    if (overlay == DuoOverlay.DANMAKU_SEND) {
+    AnimatedVisibility(
+        visible = overlay == DuoOverlay.DANMAKU_SEND,
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+    ) {
         DanmakuSendOverlay(
             text = danmakuDraft,
             sending = danmakuSending,
@@ -4065,7 +4190,11 @@ fun PlayerConsoleScreen(
         )
     }
 
-    if (overlay == DuoOverlay.COMMENT_SEND) {
+    AnimatedVisibility(
+        visible = overlay == DuoOverlay.COMMENT_SEND,
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+    ) {
         CommentSendOverlay(
             title = commentReplyTarget?.let { "回复 @${it.member.uname}" } ?: "写评论",
             text = commentDraft,
@@ -4082,7 +4211,11 @@ fun PlayerConsoleScreen(
         )
     }
 
-    if (overlay == DuoOverlay.COMMENT_DELETE) {
+    AnimatedVisibility(
+        visible = overlay == DuoOverlay.COMMENT_DELETE,
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+    ) {
         CommentDeleteOverlay(
             userName = commentDeleteTarget?.member?.uname.orEmpty(),
             deleting = commentDeleting,
@@ -4093,7 +4226,11 @@ fun PlayerConsoleScreen(
         )
     }
 
-    if (overlay == DuoOverlay.IMAGE && viewerPictures.isNotEmpty()) {
+    AnimatedVisibility(
+        visible = overlay == DuoOverlay.IMAGE && viewerPictures.isNotEmpty(),
+        enter = EnterTransition.None,
+        exit = fadeOut(tween(cn.xfangfang.biliduo.ui.duo.DuoMotion.SCRIM_MS)),
+    ) {
         CommentImageViewerOverlay(
             pictures = viewerPictures,
             initialIndex = viewerStartIndex,
@@ -4506,6 +4643,7 @@ private fun CommentsTab(
     var loadMoreAnchorIndex by remember { mutableIntStateOf(-1) }
     var loadMorePreviousCount by remember { mutableIntStateOf(0) }
     var loadMorePending by remember { mutableStateOf(false) }
+    var loadMoreEpoch by remember { mutableLongStateOf(-1L) }
 
     fun requestLoadMore() {
         if (loadMorePending) return
@@ -4515,6 +4653,7 @@ private fun CommentsTab(
         loadMoreAnchorRpid = comments.lastOrNull()?.rpid
         loadMoreAnchorIndex = comments.lastIndex
         loadMorePreviousCount = comments.size
+        loadMoreEpoch = DuoFocusController.interactionEpoch()
         loadMorePending = true
         onLoadMore()
     }
@@ -4523,34 +4662,46 @@ private fun CommentsTab(
         if (loadMoreAnchorRpid == null) return@LaunchedEffect
         // Move the ring to the previous last comment before the footer
         // becomes a spinner, so the load does not blank the focus entirely.
-        repeat(3) {
-            if (runCatching { loadMoreAnchorFocus.requestFocus() }.isSuccess) {
-                return@LaunchedEffect
-            }
-            delay(16L)
-        }
+        val epoch = if (loadMoreEpoch >= 0L) loadMoreEpoch else DuoFocusController.interactionEpoch()
+        requestDuoFocusWhenReady(
+            loadMoreAnchorFocus,
+            epoch,
+            allowRailLocked = true,
+            maxFrames = 4,
+        )
     }
 
     LaunchedEffect(loading, comments.size, loadMorePending) {
         if (!loadMorePending) return@LaunchedEffect
         if (loading) return@LaunchedEffect
-        delay(80L)
+        val epoch = if (loadMoreEpoch >= 0L) loadMoreEpoch else DuoFocusController.interactionEpoch()
         val added = comments.size > loadMorePreviousCount
         val anchor = loadMoreAnchorRpid
         if (added && anchor != null && comments.any { it.rpid == anchor }) {
-            var focused = runCatching { loadMoreAnchorFocus.requestFocus() }.isSuccess
+            var focused = requestDuoFocusWhenReady(
+                loadMoreAnchorFocus,
+                epoch,
+                allowRailLocked = true,
+            )
             if (!focused && loadMoreAnchorIndex in comments.indices) {
                 runCatching { listState.scrollToItem(loadMoreAnchorIndex) }
-                delay(60L)
-                focused = runCatching { loadMoreAnchorFocus.requestFocus() }.isSuccess
+                focused = requestDuoFocusWhenReady(
+                    loadMoreAnchorFocus,
+                    epoch,
+                    allowRailLocked = true,
+                    maxFrames = 4,
+                )
             }
-            if (!focused) runCatching { loadMoreFocus.requestFocus() }
+            if (!focused) {
+                requestDuoFocusWhenReady(loadMoreFocus, epoch, allowRailLocked = true)
+            }
         } else {
             // No new rows (failure, duplicates, or the end of the list):
             // keep the ring on the footer instead of losing it.
-            runCatching { loadMoreFocus.requestFocus() }
+            requestDuoFocusWhenReady(loadMoreFocus, epoch, allowRailLocked = true)
         }
         loadMorePending = false
+        loadMoreEpoch = -1L
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -4569,11 +4720,13 @@ private fun CommentsTab(
         ) {
             Text("写评论…", color = DuoTextTertiary, fontSize = 10.sp)
         }
+        val sortRects = remember { mutableStateMapOf<Int, Rect>() }
+        var sortOrigin by remember { mutableStateOf(Offset.Zero) }
+        val sortIndex = if (sortMode == 3) 0 else 1
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                // The 22dp sort chips need 6dp+ above/below for their ring.
-                .height(40.dp)
+                .height(42.dp)
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -4583,21 +4736,43 @@ private fun CommentsTab(
                 fontSize = 10.sp,
             )
             Spacer(Modifier.weight(1f))
-            CommentSortChip(
-                text = "热门",
-                selected = sortMode == 3,
-                onClick = { onSort(3) },
-                modifier = Modifier.focusRequester(hotSortFocus),
-            )
-            // Rings are drawn 5.75dp outside each chip; 12dp keeps the two
-            // rings from covering each other.
-            Spacer(Modifier.width(12.dp))
-            CommentSortChip(
-                text = "最新",
-                selected = sortMode == 2,
-                onClick = { onSort(2) },
-                modifier = Modifier.focusRequester(latestSortFocus),
-            )
+            Box(
+                modifier = Modifier
+                    .height(34.dp)
+                    .onGloballyPositioned { sortOrigin = it.positionInRoot() }
+            ) {
+                Row(
+                    modifier = Modifier.height(34.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    CommentSortChip(
+                        text = "热门",
+                        selected = sortMode == 3,
+                        onClick = { onSort(3) },
+                        modifier = Modifier
+                            .focusRequester(hotSortFocus)
+                            .onGloballyPositioned { sortRects[0] = it.boundsInRoot() },
+                    )
+                    CommentSortChip(
+                        text = "最新",
+                        selected = sortMode == 2,
+                        onClick = { onSort(2) },
+                        modifier = Modifier
+                            .focusRequester(latestSortFocus)
+                            .onGloballyPositioned { sortRects[1] = it.boundsInRoot() },
+                    )
+                }
+                DuoSlidingIndicator(
+                    bounds = sortRects[sortIndex],
+                    containerOrigin = sortOrigin,
+                    color = DuoPink,
+                    modifier = Modifier.align(Alignment.TopStart),
+                    height = 2.dp,
+                    horizontalInset = 0.dp,
+                    bottomInset = 0.dp,
+                )
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
@@ -4739,25 +4914,30 @@ private fun CommentSortChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(5.dp)
-    Box(
+    val pressSource = remember { MutableInteractionSource() }
+    val chipText by animateColorAsState(
+        targetValue = if (selected) DuoPink else DuoTextSecondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "commentSortChipText",
+    )
+    Column(
         modifier = modifier
-            .height(22.dp)
-            .duoFocusRing(shape)
-            .clip(shape)
-            .background(if (selected) DuoPink.copy(alpha = 0.14f) else DuoSurfaceHigh)
-            .then(
-                if (selected) Modifier.border(1.dp, DuoPink, shape) else Modifier
-            )
-            .duoClickable(onClick = onClick)
-            .padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center,
+            .height(32.dp)
+            .duoFocusRing(RoundedCornerShape(4.dp))
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+            .padding(horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Bottom,
     ) {
         Text(
             text = text,
-            color = if (selected) DuoPink else DuoTextSecondary,
-            fontSize = 9.5.sp,
+            color = chipText,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
         )
+        Spacer(Modifier.height(6.dp))
     }
 }
 
@@ -4882,8 +5062,11 @@ private fun CommentRow(
                                 // longer body. Put the ring back on it once the
                                 // new layout is in place.
                                 bodyToggleScope.launch {
-                                    delay(80L)
-                                    runCatching { bodyToggleFocus.requestFocus() }
+                                    requestDuoFocusWhenReady(
+                                        bodyToggleFocus,
+                                        DuoFocusController.interactionEpoch(),
+                                        allowRailLocked = true,
+                                    )
                                 }
                             }
                             .padding(horizontal = 2.dp, vertical = 2.dp),
@@ -5091,8 +5274,11 @@ private fun ReplyRow(
                             // or shrinks. The same 80ms settle is used by the
                             // root comment toggle.
                             toggleScope.launch {
-                                delay(80L)
-                                runCatching { toggleFocus.requestFocus() }
+                                requestDuoFocusWhenReady(
+                                    toggleFocus,
+                                    DuoFocusController.interactionEpoch(),
+                                    allowRailLocked = true,
+                                )
                             }
                         }
                         .padding(horizontal = 2.dp, vertical = 2.dp),
@@ -5491,8 +5677,11 @@ private fun CommentImageViewerOverlay(
     LaunchedEffect(index) { zoom.reset() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(pictures) {
-        delay(80L)
-        runCatching { focus.requestFocus() }
+        requestDuoFocusWhenReady(
+            focus,
+            DuoFocusController.interactionEpoch(),
+            allowRailLocked = true,
+        )
     }
     fun step(delta: Int) {
         if (pictures.size > 1) index = (index + delta + pictures.size) % pictures.size
@@ -5906,11 +6095,22 @@ private fun OverlayCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val reduceMotion = cn.xfangfang.biliduo.ui.duo.rememberDuoReduceMotion()
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(
+            durationMillis = if (reduceMotion) 0 else cn.xfangfang.biliduo.ui.duo.DuoMotion.DIALOG_MS,
+            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+        ),
+        label = "overlayEnter",
+    )
     CompositionLocalProvider(LocalHudOverlay provides hudStyle) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = if (hudStyle) 0.42f else 0.72f))
+            .background(Color.Black.copy(alpha = (if (hudStyle) 0.42f else 0.72f) * progress))
             .clickable { onDismiss() },
         contentAlignment = Alignment.Center,
     ) {
@@ -5918,6 +6118,11 @@ private fun OverlayCard(
             modifier = Modifier
                 .width(380.dp)
                 .heightIn(max = 440.dp)
+                .graphicsLayer {
+                    alpha = progress
+                    scaleX = 0.96f + 0.04f * progress
+                    scaleY = 0.96f + 0.04f * progress
+                }
                 .clip(RoundedCornerShape(10.dp))
                 .background(DuoSurface)
                 .clickable { /* consume */ }
@@ -6004,22 +6209,34 @@ private fun OverlayRow(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
+    val rowBg by animateColorAsState(
+        targetValue = if (selected) DuoPink.copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "overlayRowBg",
+    )
+    val rowText by animateColorAsState(
+        targetValue = if (selected) DuoPink else DuoTextPrimary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "overlayRowText",
+    )
     Row(
         modifier = Modifier
             .then(modifier)
             .fillMaxWidth()
             .duoFocusRing(RoundedCornerShape(6.dp))
+            .duoPressEffect(pressSource)
             .clip(RoundedCornerShape(6.dp))
-            .background(if (selected) DuoPink.copy(alpha = 0.14f) else Color.Transparent)
+            .background(rowBg)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { if (it.isFocused) onFocus?.invoke() }
-            .duoClickable(onClick = onClick)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
-            color = if (selected) DuoPink else DuoTextPrimary,
+            color = rowText,
             fontSize = 12.sp,
             modifier = Modifier.weight(1f),
         )
@@ -6041,13 +6258,15 @@ private fun TransportButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .size(40.dp)
             .duoFocusRing(CircleShape)
+            .duoPressEffect(pressSource, enabled)
             .clip(CircleShape)
             .background(DuoSurfaceHigh)
-            .duoClickable(enabled = enabled, onClick = onClick),
+            .duoClickable(enabled = enabled, interactionSource = pressSource, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -6065,35 +6284,44 @@ private fun SettingsSectionTab(
     selected: Boolean,
     focusRequester: FocusRequester,
     downFocus: FocusRequester,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onKeyEvent: (androidx.compose.ui.input.key.KeyEvent) -> Boolean,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
+    val tabText by animateColorAsState(
+        targetValue = if (selected) DuoPink else DuoTextSecondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "settingsTabText",
+    )
+    val tabLine by animateColorAsState(
+        targetValue = if (selected) DuoPink else Color.Transparent,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "settingsTabLine",
+    )
+    val tabLineScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (selected) 1f else 0.35f,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "settingsTabLineScale",
+    )
     Column(
-        modifier = Modifier
+        modifier = modifier
             .focusRequester(focusRequester)
             .focusProperties { down = downFocus }
             .onPreviewKeyEvent(onKeyEvent)
             .duoFocusRing(RoundedCornerShape(4.dp))
-            .duoClickable(onClick = onClick)
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             text = text,
-            color = if (selected) DuoPink else DuoTextSecondary,
+            color = tabText,
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
         )
-        Spacer(Modifier.height(3.dp))
-        Box(
-            Modifier
-                .width(20.dp)
-                .height(2.dp)
-                .background(
-                    if (selected) DuoPink else Color.Transparent,
-                    RoundedCornerShape(1.dp),
-                ),
-        )
+        Spacer(Modifier.height(5.dp))
     }
 }
 
@@ -6105,26 +6333,37 @@ private fun ConsoleChip(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(6.dp)
+    val pressSource = remember { MutableInteractionSource() }
+    val chipBg by animateColorAsState(
+        targetValue = if (active) DuoPink.copy(alpha = 0.14f) else DuoSurfaceHigh,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "consoleChipBg",
+    )
+    val chipBorder by animateColorAsState(
+        targetValue = if (active) DuoPink else Color.Transparent,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "consoleChipBorder",
+    )
+    val chipText by animateColorAsState(
+        targetValue = if (active) DuoPink else DuoTextSecondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "consoleChipText",
+    )
     Box(
         modifier = modifier
             .height(26.dp)
             .duoFocusRing(shape)
+            .duoPressEffect(pressSource)
             .clip(shape)
-            .background(if (active) DuoPink.copy(alpha = 0.14f) else DuoSurfaceHigh)
-            .then(
-                if (active) {
-                    Modifier.border(1.dp, DuoPink, shape)
-                } else {
-                    Modifier
-                }
-            )
-            .duoClickable(onClick = onClick)
+            .background(chipBg)
+            .border(1.dp, chipBorder, shape)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            color = if (active) DuoPink else DuoTextSecondary,
+            color = chipText,
             fontSize = 9.5.sp,
             maxLines = 1,
         )
@@ -6139,13 +6378,15 @@ private fun ConsoleIconChip(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(6.dp)
+    val pressSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .height(26.dp)
             .duoFocusRing(shape)
+            .duoPressEffect(pressSource)
             .clip(shape)
             .background(DuoSurfaceHigh)
-            .duoClickable(onClick = onClick)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -6459,6 +6700,22 @@ private fun ConsoleTab(
     focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
+    val tabText by animateColorAsState(
+        targetValue = if (selected) DuoTextPrimary else DuoTextSecondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "consoleTabText",
+    )
+    val tabLine by animateColorAsState(
+        targetValue = if (selected) DuoPink else Color.Transparent,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "consoleTabLine",
+    )
+    val tabLineScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (selected) 1f else 0.35f,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "consoleTabLineScale",
+    )
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -6471,7 +6728,8 @@ private fun ConsoleTab(
                 }
             )
             .duoFocusRing(RoundedCornerShape(4.dp))
-            .duoClickable(onClick = onClick),
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Bottom,
     ) {
@@ -6479,7 +6737,7 @@ private fun ConsoleTab(
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 text = text,
-                color = if (selected) DuoTextPrimary else DuoTextSecondary,
+                color = tabText,
                 fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             )
@@ -6492,14 +6750,7 @@ private fun ConsoleTab(
                 )
             }
         }
-        Spacer(Modifier.height(5.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(2.5.dp)
-                .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
-                .background(if (selected) DuoPink else Color.Transparent),
-        )
+        Spacer(Modifier.height(7.5.dp))
     }
 }
 
@@ -6512,6 +6763,17 @@ private fun ActionPill(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
+    val pillBg by animateColorAsState(
+        targetValue = if (active) DuoPink.copy(alpha = 0.16f) else DuoSurfaceHigh,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "actionPillBg",
+    )
+    val pillColor by animateColorAsState(
+        targetValue = if (active) DuoPink else DuoTextSecondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "actionPillColor",
+    )
     Row(
         modifier = modifier
             .height(28.dp)
@@ -6519,20 +6781,21 @@ private fun ActionPill(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
             )
             .duoFocusRing(RoundedCornerShape(50))
+            .duoPressEffect(pressSource)
             .clip(RoundedCornerShape(50))
-            .background(if (active) DuoPink.copy(alpha = 0.16f) else DuoSurfaceHigh)
-            .duoClickable(onClick = onClick)
+            .background(pillBg)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = text,
-            tint = if (active) DuoPink else DuoTextSecondary,
+            tint = pillColor,
             modifier = Modifier.size(14.dp),
         )
         Spacer(Modifier.width(4.dp))
-        Text(text, color = if (active) DuoPink else DuoTextSecondary, fontSize = 10.sp)
+        Text(text, color = pillColor, fontSize = 10.sp)
     }
 }
 

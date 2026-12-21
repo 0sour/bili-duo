@@ -80,6 +80,7 @@ import cn.xfangfang.biliduo.data.model.VideoShotData
 import cn.xfangfang.biliduo.ui.common.DuoChoiceOption
 import cn.xfangfang.biliduo.ui.common.DuoChoiceRequest
 import cn.xfangfang.biliduo.ui.common.LocalDuoChoiceController
+import cn.xfangfang.biliduo.ui.duo.rememberDuoAnimatedProgress
 import cn.xfangfang.biliduo.ui.theme.DuoTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -896,8 +897,12 @@ fun TouchSeekBar(
 ) {
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     var widthPx by remember { mutableIntStateOf(1) }
-    val fraction = dragFraction
-        ?: if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val rawFraction =
+        if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    // Playback ticks arrive coarsely; ease the thumb along so it glides instead
+    // of stepping. While dragging, use the finger position with no smoothing.
+    val animatedFraction = rememberDuoAnimatedProgress(rawFraction, resetKey = durationMs)
+    val fraction = dragFraction ?: animatedFraction
     val pink = DuoTheme.colors.pink
     val density = LocalDensity.current
     val previewWidth = 160.dp

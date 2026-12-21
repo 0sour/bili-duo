@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>直播分区二级筛选重设计 · Bili-Duo</title>
+<style>
+:root{
+  --bg:#0b0b0e; --surface:#141418; --surface2:#1c1c22; --surface3:#26262e; --surface4:#32323c;
+  --outline:#2e2e38; --text:#f5f5f7; --text2:#a9a9b4; --text3:#73737f;
+  --pink:#fb7299; --pink-ink:#ff8fb0; --on-pink:#1a0710; --blue:#00a1d6;
+  --rail:64px; --bar:30px; --gap:6px; --radius-pill:15px; --radius-card:8px;
+  --dur-fast:120ms; --dur-state:160ms; --dur-page:180ms; --dur-scrim:140ms;
+  --ease:cubic-bezier(.4,0,.2,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:#060608;color:var(--text);font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body{padding:28px 24px 48px}
+.page{max-width:1440px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:26px;align-items:start}
+@media(max-width:1160px){.page{grid-template-columns:1fr}}
+h1{font-size:20px;font-weight:650;margin:0 0 4px;letter-spacing:-.01em}
+.lead{font-size:12.5px;color:var(--text2);line-height:1.65;margin:0 0 18px;max-width:760px}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;color:var(--pink-ink);background:rgba(251,114,153,.1);border:1px solid rgba(251,114,153,.28);border-radius:999px;padding:3px 9px;margin-bottom:10px}
+.device-wrap{background:#111114;border:1px solid #24242c;border-radius:22px;padding:14px;box-shadow:0 24px 60px rgba(0,0,0,.42)}
+.device-top{display:flex;align-items:center;justify-content:space-between;padding:0 4px 10px;color:var(--text3);font-size:10px}
+.device-top .dots{display:flex;gap:5px}
+.device-top .dots i{width:6px;height:6px;border-radius:50%;background:#2c2c35;display:block}
+.screen{position:relative;width:100%;aspect-ratio:640/480;border-radius:12px;overflow:hidden;background:var(--bg);border:1px solid #23232b;font-size:12px}
+.screen.light{--bg:#f8f8fa;--surface:#ffffff;--surface2:#f1f1f4;--surface3:#e7e7ec;--surface4:#d9d9e1;--outline:#d7d7df;--text:#1b1b22;--text2:#5b5b69;--text3:#8a8a97;--pink-ink:#b02a5b}
+.rail{position:absolute;left:0;top:0;bottom:0;width:64px;background:var(--bg);display:flex;flex-direction:column;align-items:center;padding:10px 0 8px;gap:6px;border-right:1px solid color-mix(in srgb,var(--outline) 45%,transparent)}
+.logo{width:40px;height:30px;border-radius:8px;background:#0d0d10;border:1px solid #26262e;display:grid;place-items:center;margin-bottom:6px}
+.logo svg{display:block}
+.rail-item{width:48px;height:48px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--text2);font-size:10px;position:relative}
+.rail-item svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.rail-item.active{color:var(--pink-ink);background:rgba(251,114,153,.11)}
+.rail-item.active::after{content:"";position:absolute;left:-8px;top:12px;bottom:12px;width:2px;border-radius:2px;background:var(--pink)}
+.main{position:absolute;left:64px;top:0;right:0;bottom:0;display:flex;flex-direction:column}
+.home-tabs{display:flex;align-items:center;gap:22px;height:46px;padding:0 16px;flex:none}
+.home-tab{font-size:13.5px;color:var(--text2);position:relative;padding:4px 1px;font-weight:500}
+.home-tab.active{color:var(--pink-ink);font-weight:650}
+.home-tab.active::after{content:"";position:absolute;left:0;right:0;bottom:-3px;height:2px;border-radius:2px;background:var(--pink)}
+.refresh{margin-left:auto;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:var(--text2)}
+.refresh svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+/* ---- live filter header (redesigned) ---- */
+.live-filter{flex:none;padding:2px 12px 8px;display:flex;flex-direction:column;gap:8px;background:var(--bg);transition:gap var(--dur-state) var(--ease)}
+.area-tabs-wrap{position:relative;height:34px;display:flex;align-items:center;flex:none}
+.area-tabs{display:flex;align-items:center;gap:20px;height:34px;overflow:hidden;padding:0 2px;position:relative}
+.area-tab{appearance:none;border:0;background:none;font:inherit;font-size:14px;font-weight:500;color:var(--text2);padding:5px 1px;position:relative;white-space:nowrap;cursor:pointer;transition:color var(--dur-state) var(--ease);border-radius:5px}
+.area-tab:hover{color:var(--text)}
+.area-tab.active{color:var(--pink-ink);font-weight:650}
+.area-tab:focus-visible{outline:2px solid var(--pink);outline-offset:3px}
+.area-tab .count{font-size:8.5px;color:var(--text3);margin-left:3px;font-weight:500}
+.area-underline{position:absolute;left:0;bottom:1px;height:2px;border-radius:2px;background:var(--pink);pointer-events:none;transition:left var(--dur-page) var(--ease),width var(--dur-page) var(--ease)}
+.subarea-wrap{position:relative}
+.subarea-rail{display:flex;align-items:center;gap:4px;background:var(--surface);border:1px solid color-mix(in srgb,var(--outline) 70%,transparent);border-radius:12px;padding:4px;overflow:hidden;position:relative;height:34px}
+.subarea-lead{width:22px;height:22px;flex:none;display:grid;place-items:center;color:var(--text3);border-right:1px solid color-mix(in srgb,var(--outline) 70%,transparent);margin-right:1px}
+.subarea-lead svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round}
+.subarea-track{display:flex;align-items:center;gap:3px;position:relative;flex:1;min-width:0;overflow:hidden;height:24px}
+.subarea-chip{appearance:none;border:0;background:transparent;font:inherit;font-size:12px;font-weight:500;color:var(--text2);padding:3px 9px;border-radius:999px;white-space:nowrap;cursor:pointer;position:relative;z-index:1;transition:color var(--dur-state) var(--ease);height:24px;line-height:18px}
+.subarea-chip:hover{color:var(--text)}
+.subarea-chip.active{color:var(--pink-ink);font-weight:650}
+.subarea-chip:focus-visible{outline:2px solid var(--pink);outline-offset:2px;border-radius:999px}
+.subarea-pill{position:absolute;top:0;height:24px;border-radius:999px;background:rgba(251,114,153,.15);border:1px solid rgba(251,114,153,.28);pointer-events:none;z-index:0;transition:left var(--dur-page) var(--ease),width var(--dur-page) var(--ease)}
+.live-filter.collapsed{gap:0}
+.live-filter.collapsed .subarea-wrap{height:0;opacity:0;overflow:hidden;transform:translateY(-4px);pointer-events:none}
+.live-filter.collapsed .followed-wrap{height:0;opacity:0;overflow:hidden;pointer-events:none}
+.subarea-wrap,.followed-wrap{transition:height var(--dur-state) var(--ease),opacity var(--dur-fast) var(--ease),transform var(--dur-state) var(--ease)}
+.followed-wrap{height:36px;overflow:hidden;display:flex;align-items:center;gap:6px}
+.followed-label{font-size:10.5px;color:var(--text3);margin-right:2px;white-space:nowrap}
+.anchor{display:flex;align-items:center;gap:4px;background:var(--surface);border:1px solid color-mix(in srgb,var(--outline) 60%,transparent);border-radius:999px;padding:2px 8px 2px 2px;font-size:11px;color:var(--text2);white-space:nowrap}
+.avatar{width:20px;height:20px;border-radius:50%;background:linear-gradient(135deg,#5a6cff,#9f7aea);display:block}
+.avatar.b{background:linear-gradient(135deg,#fb7299,#ffb199)}
+.avatar.c{background:linear-gradient(135deg,#2dd4bf,#0ea5e9)}
+/* ---- grid ---- */
+.live-grid-wrap{flex:1;min-height:0;position:relative;overflow:hidden}
+.live-grid{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;padding:2px 12px 10px;align-content:start;overflow:hidden;transition:opacity var(--dur-state) var(--ease),transform var(--dur-state) var(--ease)}
+.live-grid.swap{opacity:0;transform:translateY(8px)}
+.card{min-width:0}
+.cover{position:relative;aspect-ratio:16/9;border-radius:7px;overflow:hidden;background:var(--surface3)}
+.cover .art{position:absolute;inset:0}
+.cover .tag{position:absolute;left:6px;top:6px;font-size:10.5px;padding:2px 5px;border-radius:4px;background:rgba(0,0,0,.62);color:#fff;backdrop-filter:blur(4px)}
+.cover .live-dot{display:inline-block;width:5px;height:5px;border-radius:50%;background:#ff5f7e;margin-right:3px;vertical-align:1px}
+.cover .viewers{position:absolute;right:6px;bottom:6px;font-size:11px;padding:2px 5px;border-radius:4px;background:rgba(0,0,0,.62);color:#fff}
+.card-title{font-size:13px;line-height:1.35;margin-top:6px;color:var(--text);font-weight:550;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card-meta{font-size:10.5px;color:var(--text3);margin-top:3px}
+.card-meta b{color:var(--text2);font-weight:500}
+.card.focused .cover{outline:2px solid var(--pink);outline-offset:3px}
+/* bottom mode bar */
+.modebar{position:absolute;left:64px;right:0;bottom:0;height:28px;background:var(--bg);border-top:1px solid color-mix(in srgb,var(--outline) 55%,transparent);display:flex;align-items:center;padding:0 10px;gap:6px;font-size:10.5px;color:var(--text2);z-index:4}
+.modebar .state{color:var(--text2);display:flex;align-items:center;gap:5px}
+.modebar .dot{width:5px;height:5px;border-radius:50%;background:var(--pink);display:inline-block}
+.modebar .hint{color:var(--text3);margin-left:4px}
+.modebar .keys{margin-left:auto;display:flex;align-items:center;gap:5px;color:var(--text3)}
+.keycap{min-width:18px;height:18px;padding:0 5px;border-radius:50%;border:1px solid color-mix(in srgb,var(--text2) 70%,transparent);display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:650;color:var(--text2)}
+.keycap.pill{border-radius:5px;min-width:20px}
+/* controls below device */
+.preview-bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.pbtn{appearance:none;border:1px solid #2c2c36;background:#17171d;color:#cfcfd8;font:inherit;font-size:11px;padding:7px 11px;border-radius:8px;cursor:pointer;transition:background var(--dur-fast) var(--ease),border-color var(--dur-fast) var(--ease)}
+.pbtn:hover{background:#202029;border-color:#3a3a47}
+.pbtn.active{border-color:rgba(251,114,153,.5);color:var(--pink-ink);background:rgba(251,114,153,.09)}
+/* side notes */
+.notes{display:flex;flex-direction:column;gap:14px}
+.panel{background:#111115;border:1px solid #23232c;border-radius:14px;padding:16px 16px 15px}
+.panel h2{font-size:12px;margin:0 0 8px;font-weight:650;letter-spacing:.01em}
+.panel p{margin:0 0 8px;font-size:11px;line-height:1.7;color:var(--text2)}
+.panel ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px}
+.panel li{font-size:10.8px;line-height:1.6;color:var(--text2);padding-left:14px;position:relative}
+.panel li::before{content:"";position:absolute;left:2px;top:6px;width:5px;height:5px;border-radius:50%;background:var(--pink);opacity:.75}
+.panel li b{color:var(--text);font-weight:600}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mini{border-radius:10px;border:1px solid #262630;background:#0e0e12;padding:8px;min-height:84px;position:relative;overflow:hidden}
+.mini .cap{font-size:9px;color:var(--text3);margin-bottom:6px;display:flex;justify-content:space-between}
+.mini .tag-new{color:#7fe0a8}
+.mini .tag-old{color:#f0a5a5}
+.mini-row{display:flex;gap:4px;align-items:center;margin-bottom:5px;overflow:hidden;height:16px}
+.mini-chip{font-size:7px;padding:2px 6px;border-radius:999px;background:#202028;color:#9a9aa8;white-space:nowrap}
+.mini-chip.on{background:rgba(251,114,153,.18);color:var(--pink-ink);border:1px solid rgba(251,114,153,.35)}
+.mini-chip.sm{font-size:6.5px;padding:1px 4px;color:#7d7d8b}
+.mini-chip.sm.on{background:rgba(251,114,153,.1);color:var(--pink-ink);border-color:rgba(251,114,153,.25)}
+.mini-line{height:5px;border-radius:3px;background:#1a1a21;margin-top:4px}
+.mini-label{font-size:6px;color:#6d6d7a}
+.spec-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.spec{border:1px solid #24242d;border-radius:9px;padding:8px 9px;background:#0e0e12}
+.spec b{display:block;font-size:9.5px;color:var(--text);margin-bottom:2px}
+.spec span{font-size:9px;color:var(--text2);line-height:1.5}
+.note-foot{font-size:10px;color:var(--text3);line-height:1.65;margin-top:10px}
+.theme-toggle{appearance:none;border:1px solid #2c2c36;background:#17171d;color:#cfcfd8;font:inherit;font-size:10.5px;padding:5px 9px;border-radius:7px;cursor:pointer}
+.legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;font-size:10px;color:var(--text3)}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<div class="page">
+  <section>
+    <div class="badge">REDESIGN · 直播分区二级筛选</div>
+    <h1>直播分区：把「子分区」从迷你标签改成独立筛选轨</h1>
+    <p class="lead">一级分区改为带滑动下划线的文字标签；二级分区收进一条独立的柔和胶囊轨道，去掉「子分区」文字标签和与一级重复的描边胶囊造型。层级靠形态区分，而不是靠字号越缩越小。</p>
+    <div class="device-wrap">
+      <div class="device-top">
+        <div class="dots"><i></i><i></i><i></i></div>
+        <span>下屏 · 640 × 480dp 缩放预览 · 可点击切换</span>
+        <button class="theme-toggle" id="themeBtn" type="button">切换亮色</button>
+      </div>
+      <div class="screen" id="screen">
+        <aside class="rail">
+          <div class="logo">
+            <svg width="26" height="20" viewBox="0 0 26 20" aria-hidden="true"><rect x="1" y="1" width="24" height="10" rx="2" fill="none" stroke="#f5f5f7" stroke-width="1.6"/><rect x="3" y="13.5" width="20" height="5.5" rx="1.5" fill="none" stroke="#f5f5f7" stroke-width="1.6"/><path d="M11.2 3.6l4.6 2.4-4.6 2.4z" fill="#fb7299"/></svg>
+          </div>
+          <div class="rail-item active"><svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>首页</div>
+          <div class="rail-item"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 9h8M8 13h5"/></svg>动态</div>
+          <div class="rail-item"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg>搜索</div>
+          <div class="rail-item"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-4 3.4-6 7-6s6.2 2 7 6"/></svg>个人</div>
+          <div style="flex:1"></div>
+          <div class="rail-item" style="height:36px"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg>亮色</div>
+        </aside>
+
+        <div class="main">
+          <div class="home-tabs">
+            <span class="home-tab">直播</span>
+            <span class="home-tab active">推荐</span>
+            <span class="home-tab">热门</span>
+            <span class="home-tab">排行</span>
+            <span class="home-tab">番剧</span>
+            <span class="home-tab">影视</span>
+            <span class="refresh"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></span>
+          </div>
+
+          <div class="live-filter" id="liveFilter">
+            <div class="area-tabs-wrap">
+              <div class="area-tabs" id="areaTabs">
+                <button class="area-tab" type="button" data-area="推荐">推荐</button>
+                <button class="area-tab active" type="button" data-area="网游">网游</button>
+                <button class="area-tab" type="button" data-area="手游">手游</button>
+                <button class="area-tab" type="button" data-area="单机游戏">单机游戏</button>
+                <button class="area-tab" type="button" data-area="娱乐">娱乐</button>
+                <button class="area-tab" type="button" data-area="电台">电台</button>
+                <span class="area-underline" id="areaUnderline"></span>
+              </div>
+            </div>
+
+            <div class="subarea-wrap" id="subareaWrap">
+              <div class="subarea-rail">
+                <span class="subarea-lead" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg></span>
+                <div class="subarea-track" id="subareaTrack">
+                  <span class="subarea-pill" id="subareaPill"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="followed-wrap" id="followedWrap">
+              <span class="followed-label">正在直播</span>
+              <span class="anchor"><i class="avatar"></i>老番茄</span>
+              <span class="anchor"><i class="avatar b"></i>某幻君</span>
+              <span class="anchor"><i class="avatar c"></i>魔法Zc目录</span>
+            </div>
+          </div>
+
+          <div class="live-grid-wrap">
+            <div class="live-grid" id="liveGrid"></div>
+          </div>
+        </div>
+
+        <div class="modebar">
+          <span class="state"><i class="dot"></i>浏览</span>
+          <span class="hint">↑↓ 分区 · ←→ 切换 · OK 进入</span>
+          <span class="keys"><span class="keycap pill">L2</span><span>上级</span><span class="keycap pill">R2</span><span>下级</span></span>
+        </div>
+      </div>
+    </div>
+    <div class="preview-bar">
+      <button class="pbtn active" id="btnScroll" type="button">模拟向下滚动（收起二级行）</button>
+      <button class="pbtn" id="btnFocus" type="button">显示焦点环</button>
+      <button class="pbtn" id="btnReplay" type="button">重播切换动画</button>
+    </div>
+    <div class="legend"><span><i style="background:#fb7299"></i>一级：文字标签 + 滑动下划线</span><span><i style="background:rgba(251,114,153,.42)"></i>二级：轨道内柔和胶囊 + 滑动底</span><span><i style="background:#5c5c6b"></i>三级：关注主播头像（可收起）</span></div>
+  </section>
+
+  <aside class="notes">
+    <div class="panel">
+      <h2>为什么换掉旧方案</h2>
+      <div class="compare">
+        <div class="mini">
+          <div class="cap"><span>旧版</span><span class="tag-old">层级靠缩小</span></div>
+          <div class="mini-row"><span class="mini-chip on">推荐</span><span class="mini-chip">网游</span><span class="mini-chip">手游</span><span class="mini-chip">单机</span></div>
+          <div class="mini-row"><span class="mini-label">子分区</span><span class="mini-chip sm on">全部</span><span class="mini-chip sm">英雄联盟</span><span class="mini-chip sm">DOTA2</span></div>
+          <div class="mini-line"></div><div class="mini-line" style="width:72%"></div>
+        </div>
+        <div class="mini">
+          <div class="cap"><span>新版</span><span class="tag-new">形态区分层级</span></div>
+          <div class="mini-row" style="position:relative"><span style="font-size:7.5px;color:#fb7299;border-bottom:2px solid #fb7299;padding-bottom:1px">推荐</span><span style="font-size:7.5px;color:#8d8d9b">网游</span><span style="font-size:7.5px;color:#8d8d9b">手游</span><span style="font-size:7.5px;color:#8d8d9b">单机</span></div>
+          <div class="mini-row" style="background:#18181e;border:1px solid #25252e;border-radius:7px;padding:2px 4px;gap:2px"><span class="mini-chip sm on">全部</span><span class="mini-chip sm" style="background:transparent">英雄联盟</span><span class="mini-chip sm" style="background:transparent">DOTA2</span><span class="mini-chip sm" style="background:transparent">CS2</span></div>
+          <div class="mini-line"></div><div class="mini-line" style="width:72%"></div>
+        </div>
+      </div>
+      <ul style="margin-top:10px">
+        <li><b>一级与二级不再长得一样：</b>一级是 11.5sp 文字标签 + 2dp 滑动下划线；二级是 34dp 高轨道里的 24dp 柔和胶囊，选中用浅粉填充 + 细边。</li>
+        <li><b>去掉「子分区」三个字：</b>轨道左端只留 11px 筛选图标 + 竖分隔线，语义靠位置和图标表达，节省横向空间。</li>
+        <li><b>触摸/焦点目标变大：</b>旧版子分区 2dp 垂直 padding 只有约 18dp 高；新版胶囊 24dp、轨道 34dp，焦点环留 4dp 外扩空间。</li>
+        <li><b>切换有反馈：</b>一级下划线 180ms 滑动；二级选中胶囊 180ms 滑动 + 文字 160ms 变色；网格内容 160ms 淡入 + 8dp 上移。</li>
+        <li><b>滚动收起更干净：</b>二级轨道和关注主播行一起收起 160ms，一级标签保留；回到顶部再展开。</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h2>交互与焦点规则（保持现有逻辑）</h2>
+      <ul>
+        <li>D-pad 上下：一级标签 → 二级轨道（若有） → 关注主播 → 网格；<b>子分区为空时直接一级 → 关注主播/网格</b>。</li>
+        <li>L2/R2：在一级分区之间循环；切换后网格回到顶部并淡入；<b>焦点留在触发按钮</b>（与现规则一致）。</li>
+        <li>L1/R1：仍切首页顶部 tab（直播/推荐/热门/排行…），不被分区筛选截走。</li>
+        <li>直接触摸/点击标签：焦点环留在被点标签；按 OK 才进入内容。</li>
+        <li>收起后若焦点在二级/关注行，焦点回到当前一级标签，避免焦点节点消失。</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h2>动效与实现规格</h2>
+      <div class="spec-grid">
+        <div class="spec"><b>一级下划线</b><span>位置/宽度 180ms<br>FastOutSlowIn</span></div>
+        <div class="spec"><b>二级选中胶囊</b><span>左/宽 180ms + 文字 160ms<br>不重置滚动位置</span></div>
+        <div class="spec"><b>网格内容</b><span>tabKey = area:subArea<br>160ms 淡入 + 8dp 上移</span></div>
+        <div class="spec"><b>收起二级行</b><span>shrinkVertically + fadeOut<br>160ms / 120ms</span></div>
+      </div>
+      <p class="note-foot">所有 180ms 动画遵循系统「移除动画」：animator scale = 0 时直接跳转。一级、二级轨道都不做自动循环轮播或呼吸动画。</p>
+    </div>
+  </aside>
+</div>
+<script>
+(function(){
+  const areas = {
+    "推荐": [],
+    "网游": ["全部","英雄联盟","DOTA2","CS2","守望先锋","炉石传说","魔兽世界"],
+    "手游": ["全部","王者荣耀","原神","和平精英","明日方舟","崩坏：星穹铁道"],
+    "单机游戏": ["全部","主机游戏","Steam","独立游戏","怀旧游戏"],
+    "娱乐": ["全部","虚拟主播","唱见","舞蹈","娱乐杂谈"],
+    "电台": ["全部","电台","情感","有声书"]
+  };
+  const cardsByArea = {
+    "推荐": [
+      ["【凉花みなせ】双人成行挑战","凉花みなせ · 12.4万","#5d4bff","#9b7bff"],
+      ["周末杂谈：聊聊最近的新番","泛式 · 8.6万","#ff8a5b","#ffc371"],
+      ["PS2 怀旧游戏速通","玩游戏的玛卡 · 5.1万","#0ea5e9","#38bdf8"],
+      ["夜谈电台 · 深夜陪伴","青柠 · 3.2万","#10b981","#6ee7b7"]
+    ],
+    "网游": [
+      ["LOL 上单对线细节教学","英雄联盟赛事 · 22万","#2563eb","#60a5fa"],
+      ["DOTA2 天梯冲分实录","DOTA2官方 · 15万","#dc2626","#f87171"],
+      ["CS2 道具点位合集","CS2小课堂 · 9.8万","#b45309","#fbbf24"],
+      ["守望先锋 新版本阵容测试","守望先锋 · 7.4万","#7c3aed","#c4b5fd"]
+    ],
+    "手游": [
+      ["原神 深渊满星配队思路","原神 · 18万","#0891b2","#67e8f9"],
+      ["王者荣耀 巅峰赛复盘","王者荣耀 · 24万","#b91c1c","#fca5a5"],
+      ["明日方舟 新活动低配通关","明日方舟 · 11万","#475569","#94a3b8"],
+      ["崩铁 混沌回忆实测","星穹铁道 · 13万","#6d28d9","#d8b4fe"]
+    ],
+    "单机游戏": [
+      ["《黑神话》全收集流程","单机游戏君 · 20万","#92400e","#fcd34d"],
+      ["独立游戏推荐：本周 5 款","独立游戏 · 6.7万","#065f46","#6ee7b7"],
+      ["Steam 秋季特卖导购","游戏导购 · 4.3万","#1e40af","#93c5fd"],
+      ["主机怀旧：PS2 时代回忆","怀旧玩家 · 3.8万","#7f1d1d","#fca5a5"]
+    ],
+    "娱乐": [
+      ["虚拟主播歌回现场","星瞳 · 9.2万","#be185d","#f9a8d4"],
+      ["唱见翻唱合集","唱见频道 · 5.5万","#4c1d95","#c4b5fd"],
+      ["舞蹈区随机舞蹈","舞蹈区 · 7.1万","#0369a1","#7dd3fc"],
+      ["娱乐杂谈：本周热梗","杂谈君 · 3.3万","#4338ca","#a5b4fc"]
+    ],
+    "电台": [
+      ["深夜电台：晚安城市","城市电台 · 2.8万","#1e3a5f","#7dd3fc"],
+      ["情感连线直播","情感电台 · 2.1万","#5b21b6","#c4b5fd"],
+      ["有声书《山海经》","有声书频道 · 1.9万","#155e75","#67e8f9"],
+      ["清晨新闻早班车","新闻电台 · 1.2万","#166534","#86efac"]
+    ]
+  };
+  const state = { area: "网游", sub: "全部", focused: false, scrolled: false };
+  const $ = s => document.querySelector(s);
+  const screen = $("#screen"), areaTabs = $("#areaTabs"), underline = $("#areaUnderline");
+  const track = $("#subareaTrack"), pill = $("#subareaPill"), wrap = $("#subareaWrap");
+  const grid = $("#liveGrid"), liveFilter = $("#liveFilter"), followedWrap = $("#followedWrap");
+
+  function placeIndicator(el, container, target){
+    const cr = container.getBoundingClientRect(), tr = target.getBoundingClientRect();
+    el.style.left = (tr.left - cr.left + container.scrollLeft) + "px";
+    el.style.width = tr.width + "px";
+  }
+  function renderAreaTabs(){
+    areaTabs.querySelectorAll(".area-tab").forEach(btn=>{
+      btn.classList.toggle("active", btn.dataset.area === state.area);
+    });
+    const active = areaTabs.querySelector(".area-tab.active");
+    if(active){ requestAnimationFrame(()=>placeIndicator(underline, areaTabs, active)); }
+  }
+  function renderSubareas(animatePill){
+    const list = areas[state.area] || [];
+    wrap.style.display = list.length ? "" : "none";
+    if(!list.length) return;
+    if(!list.includes(state.sub)) state.sub = "全部";
+    // rebuild chips but keep pill; simpler: rebuild all
+    track.querySelectorAll(".subarea-chip").forEach(el=>el.remove());
+    list.forEach((name, i)=>{
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "subarea-chip" + (name===state.sub ? " active" : "");
+      btn.dataset.sub = name; btn.textContent = name;
+      btn.addEventListener("click", ()=>{
+        if(state.sub === name) return;
+        state.sub = name;
+        renderSubareas();
+        swapGrid();
+      });
+      track.appendChild(btn);
+    });
+    const active = track.querySelector(".subarea-chip.active");
+    if(active){
+      const move = ()=>{ placeIndicator(pill, track, active); };
+      if(!animatePill){ pill.style.transition = "none"; move(); requestAnimationFrame(()=>pill.style.transition=""); }
+      else { requestAnimationFrame(move); }
+    }
+  }
+  function renderGrid(){
+    const list = cardsByArea[state.area] || cardsByArea["推荐"];
+    const offset = state.sub === "全部" ? 0 : (state.sub.length % 2);
+    grid.innerHTML = "";
+    list.forEach((c, i)=>{
+      const idx = (i + offset) % list.length;
+      const item = list[idx];
+      const el = document.createElement("div");
+      el.className = "card" + (state.focused && i===0 ? " focused" : "");
+      el.innerHTML = `
+        <div class="cover"><div class="art" style="background:linear-gradient(135deg, ${item[2]}, ${item[3]})"></div>
+          <span class="tag"><span class="live-dot"></span>直播中</span><span class="viewers">${item[1].split(" · ")[1]}</span></div>
+        <div class="card-title">${state.sub !== "全部" ? "【" + state.sub + "】" : ""}${item[0]}</div>
+        <div class="card-meta"><b>${item[1].split(" · ")[0]}</b> · 直播中</div>`;
+      grid.appendChild(el);
+    });
+  }
+  function swapGrid(){
+    grid.classList.add("swap");
+    setTimeout(()=>{
+      renderGrid();
+      grid.classList.remove("swap");
+    }, 120);
+  }
+  areaTabs.querySelectorAll(".area-tab").forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      if(state.area === btn.dataset.area) return;
+      state.area = btn.dataset.area;
+      state.sub = "全部";
+      renderAreaTabs();
+      renderSubareas(true);
+      swapGrid();
+    });
+  });
+  $("#themeBtn").addEventListener("click", ()=>{
+    screen.classList.toggle("light");
+    $("#themeBtn").textContent = screen.classList.contains("light") ? "切换深色" : "切换亮色";
+    requestAnimationFrame(()=>{
+      const activeArea = areaTabs.querySelector(".area-tab.active");
+      if(activeArea) placeIndicator(underline, areaTabs, activeArea);
+      if(state.sub){ const a = track.querySelector(".subarea-chip.active"); if(a) placeIndicator(pill, track, a); }
+    });
+  });
+  $("#btnScroll").addEventListener("click", ()=>{
+    state.scrolled = !state.scrolled;
+    liveFilter.classList.toggle("collapsed", state.scrolled);
+    $("#btnScroll").classList.toggle("active", state.scrolled);
+    $("#btnScroll").textContent = state.scrolled ? "回到顶部（展开二级行）" : "模拟向下滚动（收起二级行）";
+  });
+  $("#btnFocus").addEventListener("click", ()=>{
+    state.focused = !state.focused;
+    $("#btnFocus").classList.toggle("active", state.focused);
+    renderGrid();
+  });
+  $("#btnReplay").addEventListener("click", ()=>{
+    const seq = ["网游","手游","单机游戏","推荐"];
+    let i = 0;
+    const tick = ()=>{
+      if(i >= seq.length) return;
+      state.area = seq[i++]; state.sub = "全部";
+      renderAreaTabs(); renderSubareas(true); swapGrid();
+      setTimeout(tick, 620);
+    };
+    tick();
+  });
+  window.addEventListener("resize", ()=>{
+    renderAreaTabs(); renderSubareas(false);
+  });
+  renderAreaTabs(); renderSubareas(false); renderGrid();
+  setTimeout(()=>{ renderAreaTabs(); renderSubareas(false); }, 120);
+})();
+</script>
+</body>
+</html>

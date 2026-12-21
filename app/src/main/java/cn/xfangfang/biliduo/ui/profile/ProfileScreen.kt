@@ -2,6 +2,9 @@
 
 package cn.xfangfang.biliduo.ui.profile
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +90,12 @@ import cn.xfangfang.biliduo.ui.theme.DuoTheme
 import kotlinx.coroutines.flow.first
 import cn.xfangfang.biliduo.ui.common.DuoPalette
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoPageFocusGate
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.duo.restoreDuoPageFocusLater
 import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
@@ -157,6 +167,8 @@ fun ProfileScreen(
             ?.moveToFront()
     }
 
+    RegisterDuoPrimaryFocus("profile_primary", menuFocuses[0])
+
     LaunchedEffect(Unit) {
         val index = lastMenuIndex
         if (index in menuFocuses.indices) {
@@ -169,21 +181,22 @@ fun ProfileScreen(
             lifecycleOwner.lifecycle.currentStateFlow.first {
                 it == Lifecycle.State.STARTED || it == Lifecycle.State.RESUMED
             }
-            menuFocuses[index].requestPageFocus()
-            lifecycleOwner.lifecycle.currentStateFlow.first {
-                it == Lifecycle.State.RESUMED
+            if (DuoPageFocusGate.railLocked) {
+                focusRestorePending = false
+                return@LaunchedEffect
             }
-            menuFocuses[index].requestPageFocus()
-            delay(60)
-            menuFocuses[index].requestPageFocus()
-        }
-    }
-    LaunchedEffect(Unit) {
-        // If the restore never lands (rail lock, display swap), re-enable the
-        // normal ring/focus traversal shortly after the pop transition instead
-        // of leaving the menu without any focus indicator.
-        if (focusRestorePending) {
-            delay(400)
+            val epoch = DuoFocusController.interactionEpoch()
+            val target = menuFocuses[index]
+            if (!requestDuoFocusWhenReady(target, epoch, maxFrames = 4)) {
+                lifecycleOwner.lifecycle.currentStateFlow.first {
+                    it == Lifecycle.State.RESUMED
+                }
+                if (!DuoPageFocusGate.railLocked) {
+                    requestDuoFocusWhenReady(target, epoch, maxFrames = 4)
+                }
+            }
+            // Never leave every row unfocusable if the opener disappeared or
+            // the rail took over during the transition.
             focusRestorePending = false
         }
     }
@@ -234,8 +247,7 @@ fun ProfileScreen(
         // secondary page the restore effect owns focus; an unconditional
         // request here used to bounce the ring back to the first row.
         if (lastMenuIndex < 0) {
-            delay(80)
-            menuFocuses[0].requestPageFocus()
+            requestDuoFocusWhenReady(menuFocuses[0], DuoFocusController.interactionEpoch())
         }
     }
 
@@ -463,7 +475,7 @@ fun ProfileScreen(
                                     Modifier.onFocusChanged { focusState ->
                                         if (focusState.isFocused) {
                                             menuScope.launch {
-                                                delay(80)
+                                                withFrameNanos { }
                                                 menuScroll.animateScrollTo(menuScroll.maxValue)
                                             }
                                         }
@@ -700,12 +712,18 @@ private fun ProfileQuickButton(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val pressSource = remember { MutableInteractionSource() }
+    val quickBg by animateColorAsState(
+        targetValue = if (focused) ProfileSurface2 else ProfileSurface,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "profileQuickBg",
+    )
     Box(
         modifier = modifier
             .focusRequester(focusRequester)
             .focusProperties { if (!focusEnabled) canFocus = false }
             .onFocusChanged { focused = it.isFocused }
-            .duoClickable(onClick = onClick)
+            .duoClickable(enabled = focusEnabled, interactionSource = pressSource, onClick = onClick)
             .padding(vertical = 7.dp),
     ) {
         Column(
@@ -713,8 +731,9 @@ private fun ProfileQuickButton(
                 .fillMaxWidth()
                 .height(58.dp)
                 .duoFocusRing(RoundedCornerShape(10.dp), focused = focused)
+                .duoPressEffect(pressSource, focusEnabled)
                 .clip(RoundedCornerShape(10.dp))
-                .background(if (focused) ProfileSurface2 else ProfileSurface)
+                .background(quickBg)
                 .padding(horizontal = 10.dp),
             verticalArrangement = Arrangement.Center,
         ) {
@@ -757,19 +776,26 @@ private fun ProfileMenuRow(
 ) {
     var focused by remember { mutableStateOf(false) }
     val active = focused && showFocus
+    val pressSource = remember { MutableInteractionSource() }
+    val menuBg by animateColorAsState(
+        targetValue = if (active) ProfileSurface else Color.Transparent,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "profileMenuBg",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .focusProperties { if (!canTakeFocus) canFocus = false }
             .height(48.dp)
             .duoFocusRing(RoundedCornerShape(8.dp), focused = active)
+            .duoPressEffect(pressSource, canTakeFocus)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (active) ProfileSurface else Color.Transparent)
+            .background(menuBg)
             .onFocusChanged {
                 focused = it.isFocused
                 onFocusedChange(it.isFocused)
             }
-            .duoClickable(onClick = entry.onClick)
+            .duoClickable(enabled = canTakeFocus, interactionSource = pressSource, onClick = entry.onClick)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -37,6 +37,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -60,7 +61,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -87,9 +88,12 @@ import cn.xfangfang.biliduo.ui.detail.DetailScreen
 import cn.xfangfang.biliduo.ui.detail.NoteScreen
 import cn.xfangfang.biliduo.ui.downloads.DownloadsScreen
 import cn.xfangfang.biliduo.ui.dynamic.DynamicScreen
+import cn.xfangfang.biliduo.data.local.GamepadDevices
 import cn.xfangfang.biliduo.data.local.GamepadStyle
 import cn.xfangfang.biliduo.data.local.SingleScreenHost
 import cn.xfangfang.biliduo.data.local.GamepadStyleStore
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
 import cn.xfangfang.biliduo.ui.duo.DuoModeBar
 import cn.xfangfang.biliduo.ui.duo.LocalDuoHostWindow
 import cn.xfangfang.biliduo.ui.duo.DuoRail
@@ -158,6 +162,8 @@ class MainActivity : ComponentActivity() {
     private val bottomUiBridge = BottomUiBridge()
     private lateinit var playerController: PlayerController
     private lateinit var inputRouter: InputRouter
+    private var sonyL2Down = false
+    private var sonyR2Down = false
 
     private lateinit var secondScreen: SecondScreenController
     private var secondScreenAvailable by mutableStateOf(false)
@@ -464,6 +470,7 @@ class MainActivity : ComponentActivity() {
      * motion interception).
      */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (handleSonyTriggerAxes(event)) return true
         if (ImageZoomMotion.active != null) {
             if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
                 ImageZoomMotion.reset()
@@ -483,6 +490,79 @@ class MainActivity : ComponentActivity() {
             }
         }
         return super.dispatchGenericMotionEvent(event)
+    }
+
+    /**
+     * DualSense/DS4 expose L2/R2 as analog axes on Android instead of
+     * KEYCODE_BUTTON_L2/R2. Convert only Sony trigger axes (vendor 0x054C) with
+     * hysteresis into synthetic key events, never touching stick/HAT axes or
+     * other devices (keeps the rc20 D-pad regression impossible).
+     */
+    private fun handleSonyTriggerAxes(event: MotionEvent): Boolean {
+        if (!::inputRouter.isInitialized) return false
+        if (!(event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
+                event.isFromSource(InputDevice.SOURCE_GAMEPAD))
+        ) return false
+        val vendor = event.device?.vendorId ?: return false
+        if (vendor != GamepadDevices.VENDOR_SONY) return false
+        if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            var consumed = false
+            if (sonyL2Down) {
+                sonyL2Down = false
+                dispatchSyntheticTrigger(event, KeyEvent.KEYCODE_BUTTON_L2, down = false)
+                consumed = true
+            }
+            if (sonyR2Down) {
+                sonyR2Down = false
+                dispatchSyntheticTrigger(event, KeyEvent.KEYCODE_BUTTON_R2, down = false)
+                consumed = true
+            }
+            return consumed
+        }
+        if (event.actionMasked != MotionEvent.ACTION_MOVE) return false
+        val l = maxOf(
+            event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
+            event.getAxisValue(MotionEvent.AXIS_BRAKE),
+        )
+        val r = maxOf(
+            event.getAxisValue(MotionEvent.AXIS_RTRIGGER),
+            event.getAxisValue(MotionEvent.AXIS_GAS),
+        )
+        var consumed = false
+        val lDown = if (sonyL2Down) l > 0.35f else l > 0.55f
+        if (lDown != sonyL2Down) {
+            sonyL2Down = lDown
+            dispatchSyntheticTrigger(event, KeyEvent.KEYCODE_BUTTON_L2, down = lDown)
+            consumed = true
+        }
+        val rDown = if (sonyR2Down) r > 0.35f else r > 0.55f
+        if (rDown != sonyR2Down) {
+            sonyR2Down = rDown
+            dispatchSyntheticTrigger(event, KeyEvent.KEYCODE_BUTTON_R2, down = rDown)
+            consumed = true
+        }
+        return consumed
+    }
+
+    private fun dispatchSyntheticTrigger(event: MotionEvent, keyCode: Int, down: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        val keyEvent = KeyEvent(
+            now,
+            now,
+            if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP,
+            keyCode,
+            0,
+            0,
+            event.deviceId,
+            0,
+            0,
+            InputDevice.SOURCE_GAMEPAD,
+        )
+        if (AppSettings.singleScreen) {
+            bottomUiBridge.dispatch(keyEvent)
+        } else if (secondScreenAvailable) {
+            inputRouter.dispatch(keyEvent)
+        }
     }
 
     private fun handleOpenDownloadsIntent(intent: Intent?) {
@@ -631,13 +711,13 @@ class MainActivity : ComponentActivity() {
 
 private fun duoPageHint(route: String?, style: GamepadStyle): String? = when (route) {
     Screen.Home.route ->
-        "${style.actionLabel} 刷新 · LB/RB 切标签 · L2/R2 直播/排行分区"
+        "${style.actionLabel} 刷新 · L1/R1 切标签 · L2/R2 直播/排行分区"
     Screen.Search.route ->
-        "LB/RB 切类型 · L2/R2 排序 · ${style.confirmLabel} 输入/播放"
+        "L1/R1 切类型 · L2/R2 排序 · ${style.confirmLabel} 输入/播放"
     Screen.Dynamic.route ->
-        "LB/RB 全部/视频/图文 · L2/R2 UP 筛选 · ${style.actionLabel} 点赞/复制"
+        "L1/R1 全部/视频/图文 · L2/R2 UP 筛选 · ${style.actionLabel} 点赞/复制"
     Screen.Message.route ->
-        "LB/RB 切分类 · ${style.confirmLabel} 打开视频"
+        "L1/R1 切分类 · ${style.confirmLabel} 打开视频"
     Routes.PRIVATE_MESSAGES ->
         "方向键浏览 · ${style.confirmLabel} 打开会话 · ${style.backLabel} 返回"
     Routes.PRIVATE_CHAT ->
@@ -645,18 +725,18 @@ private fun duoPageHint(route: String?, style: GamepadStyle): String? = when (ro
     Screen.Profile.route -> "${style.confirmLabel} 进入"
     Routes.HISTORY -> "${style.confirmLabel} 播放"
     Routes.WATCH_LATER -> "${style.confirmLabel} 播放 · 移除按钮"
-    Routes.MY_FOLLOWS -> "LB/RB 番剧/影视 · ${style.confirmLabel} 播放"
+    Routes.MY_FOLLOWS -> "L1/R1 番剧/影视 · ${style.confirmLabel} 播放"
     Routes.FAVORITES -> "${style.confirmLabel} 打开/播放"
     Routes.FOLLOWING -> "${style.confirmLabel} 进入 UP 主空间"
-    Routes.DOWNLOADS -> "LB/RB 切筛选 · ${style.confirmLabel} 播放/展开"
+    Routes.DOWNLOADS -> "L1/R1 切筛选 · ${style.confirmLabel} 播放/展开"
     Routes.SETTINGS ->
-        "↑/↓ 分类 · → 进入 · ← 回分类 · LB/RB 切分类"
+        "↑/↓ 分类 · → 进入 · ← 回分类 · L1/R1 切分类"
     Routes.LOGIN -> "${style.confirmLabel} 输入/刷新二维码 · ${style.backLabel} 收键盘"
-    Routes.CHANNEL -> "LB/RB 视频/合集 · ${style.confirmLabel} 播放/进入"
+    Routes.CHANNEL -> "L1/R1 视频/合集 · ${style.confirmLabel} 播放/进入"
     Routes.PLAYER, Routes.PLAYER_CID, Routes.DOWNLOAD_PLAY, Routes.PGC_PLAYER ->
-        "LB/RB 切 tab · L2/R2 按住快退/快进 · ${style.actionLabel} 弹幕 · START 弹幕/字幕"
+        "L1/R1 切 tab · L2/R2 按住快退/快进 · ${style.actionLabel} 弹幕 · START 弹幕/字幕"
     Routes.PGC_INDEX ->
-        "LB/RB 索引类型 · ${style.confirmLabel} 筛选/进入 · ${style.backLabel} 返回"
+        "L1/R1 索引类型 · ${style.confirmLabel} 筛选/进入 · ${style.backLabel} 返回"
     Routes.PGC_TIMELINE ->
         "方向键浏览 · ${style.confirmLabel} 进入番剧 · ${style.backLabel} 返回"
     Routes.LIVE_PLAYER -> "方向键/${style.confirmLabel} 切换评论与信息 · ${style.actionLabel} 弹幕 · START 弹幕设置"
@@ -804,7 +884,7 @@ fun MainScreen(
     }
     val railWidth by animateDpAsState(
         targetValue = if (showRail) 64.dp else 0.dp,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = DuoMotion.RAIL_MS),
         label = "duoRailWidth",
     )
 
@@ -836,8 +916,13 @@ fun MainScreen(
                 // rail; release the focus lock before the event is handled.
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    DuoFocusController.notifyUserInteraction()
                     val railOwnsFocus = railFocusState.railHasFocus
+                    val fromRailWithRight = railOwnsFocus && event.key == Key.DirectionRight
                     railFocusState.release()
+                    if (fromRailWithRight && DuoFocusController.requestPrimary()) {
+                        return@onPreviewKeyEvent true
+                    }
                     // While the rail owns focus the page root is outside the
                     // focus tree, so forward shoulder shortcuts to it.
                     railOwnsFocus && DuoShoulderDispatcher.dispatch(event.key)
@@ -847,6 +932,7 @@ fun MainScreen(
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             if (event.type == PointerEventType.Press) {
+                                DuoFocusController.notifyUserInteraction()
                                 railFocusState.release()
                             }
                         }
@@ -904,12 +990,18 @@ fun MainScreen(
                 navController = navController,
                 startDestination = Screen.Home.route,
                 modifier = Modifier.weight(1f),
-                enterTransition = { fadeIn(tween(160)) },
-                exitTransition = { fadeOut(tween(120)) },
-                popEnterTransition = { fadeIn(tween(160)) },
+                enterTransition = {
+                    fadeIn(tween(DuoMotion.PAGE_MS)) +
+                        slideInVertically(tween(DuoMotion.PUSH_MS)) { it / 12 }
+                },
+                exitTransition = { fadeOut(tween(DuoMotion.FOCUS_MS)) },
+                popEnterTransition = {
+                    fadeIn(tween(DuoMotion.PAGE_MS)) +
+                        slideInVertically(tween(DuoMotion.PAGE_MS)) { -it / 24 }
+                },
                 // A slide-out pop can be left half-finished by rapid B
                 // presses, leaving an empty NavHost. Fade is idempotent.
-                popExitTransition = { fadeOut(tween(120)) },
+                popExitTransition = { fadeOut(tween(DuoMotion.FOCUS_MS)) },
             ) {
                 composable(Screen.Home.route) {
                     HomeScreen(
@@ -1087,7 +1179,6 @@ fun MainScreen(
             composable(
                 route = Routes.PLAYER,
                 arguments = listOf(navArgument("bvid") { type = NavType.StringType }),
-                popExitTransition = { slideOutHorizontally { it } }
             ) { backStackEntry ->
                 val bvid = backStackEntry.arguments?.getString("bvid") ?: return@composable
                 if (playerController != null) {
@@ -1117,7 +1208,6 @@ fun MainScreen(
                     navArgument("bvid") { type = NavType.StringType },
                     navArgument("cid") { type = NavType.LongType }
                 ),
-                popExitTransition = { slideOutHorizontally { it } }
             ) { backStackEntry ->
                 val bvid = backStackEntry.arguments?.getString("bvid") ?: return@composable
                 val cid = backStackEntry.arguments?.getLong("cid") ?: 0L
@@ -1147,7 +1237,6 @@ fun MainScreen(
             composable(
                 route = Routes.PGC_PLAYER,
                 arguments = listOf(navArgument("seasonId") { type = NavType.LongType }),
-                popExitTransition = { slideOutHorizontally { it } }
             ) { backStackEntry ->
                 val seasonId = backStackEntry.arguments?.getLong("seasonId") ?: return@composable
                 if (playerController != null) {
@@ -1174,7 +1263,6 @@ fun MainScreen(
             composable(
                 route = Routes.LIVE_PLAYER,
                 arguments = listOf(navArgument("roomId") { type = NavType.LongType }),
-                popExitTransition = { slideOutHorizontally { it } }
             ) { backStackEntry ->
                 val roomId = backStackEntry.arguments?.getLong("roomId") ?: 0L
                 if (playerController != null) {
@@ -1202,7 +1290,6 @@ fun MainScreen(
                     navArgument("bvid") { type = NavType.StringType },
                     navArgument("cid") { type = NavType.LongType }
                 ),
-                popExitTransition = { slideOutHorizontally { it } }
             ) { backStackEntry ->
                 val bvid = backStackEntry.arguments?.getString("bvid") ?: return@composable
                 val cid = backStackEntry.arguments?.getLong("cid") ?: 0L
@@ -1379,6 +1466,7 @@ fun MainScreen(
                 )
             }
         }
+        cn.xfangfang.biliduo.ui.common.DuoConfirmGhostHost()
         val updateVm = updateViewModel
         if (overlay == DuoOverlay.UPDATE && updateVm != null) {
             UpdateOverlay(
@@ -1387,10 +1475,12 @@ fun MainScreen(
                 onClose = {
                     duoSession.closeOverlay()
                     // The sheet can open from Settings or the rail badge. Return
-                    // focus to the rail, which exists on every browse page.
+                    // focus to the rail on rail routes; on secondary routes the
+                    // rail lock is not applicable, so restore the page primary.
                     railFocusState.beginNavigation(
                         currentDestination?.route ?: Screen.Home.route
                     )
+                    DuoFocusController.requestPrimary()
                 },
             )
         }

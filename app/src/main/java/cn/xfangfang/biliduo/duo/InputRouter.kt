@@ -5,6 +5,7 @@ import android.util.Log
 import android.view.KeyEvent
 import cn.xfangfang.biliduo.BilibiliApp
 import cn.xfangfang.biliduo.BuildConfig
+import cn.xfangfang.biliduo.data.local.GamepadDevices
 import cn.xfangfang.biliduo.data.local.GamepadStyle
 import cn.xfangfang.biliduo.data.local.GamepadStyleStore
 
@@ -120,7 +121,9 @@ class InputRouter(
      * preserves the physical actions in both styles.
      */
     private fun normalizeFaceButtons(event: KeyEvent): KeyEvent {
-        val mapped = styleProvider().normalizeFaceKey(event.keyCode)
+        // Per-device normalization: Retro swap only for the RP Duo built-in
+        // controller; Sony/DualSense and external Xbox stay standard.
+        val mapped = GamepadDevices.normalizeFaceKey(event, styleProvider())
         if (mapped == event.keyCode) return event
         return KeyEvent(
             event.downTime,

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package cn.xfangfang.biliduo.ui.watchlater
 
 import android.widget.Toast
@@ -30,9 +32,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +63,10 @@ import cn.xfangfang.biliduo.ui.common.DuoPageHeader
 import cn.xfangfang.biliduo.ui.common.DuoPalette
 import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoPageFocusGate
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.duo.restoreDuoPageFocusLater
 import cn.xfangfang.biliduo.ui.top.TopAmbientUi
 import cn.xfangfang.biliduo.ui.top.TopGlyph
@@ -70,6 +78,11 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoCollapsibleRow
+import cn.xfangfang.biliduo.ui.duo.DuoDeferred
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
 
 @Composable
 fun WatchLaterScreen(
@@ -91,16 +104,29 @@ fun WatchLaterScreen(
     val retryFocus = remember { FocusRequester() }
     var confirmRemove by remember { mutableStateOf<WatchLaterItem?>(null) }
     var removeFocus by remember { mutableStateOf<FocusRequester?>(null) }
+    var removingKey by remember { mutableStateOf<String?>(null) }
+    val entryEpoch = remember { DuoFocusController.interactionEpoch() }
+    var listFocusEpoch by remember { mutableLongStateOf(-1L) }
+    var lastFocusedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val itemFocuses = remember { mutableMapOf<String, FocusRequester>() }
+    fun watchLaterKey(item: WatchLaterItem): String = "${item.aid}_${item.cid}_${item.addAt}"
+    LaunchedEffect(uiState.items, removingKey) {
+        val key = removingKey ?: return@LaunchedEffect
+        if (uiState.items.none { watchLaterKey(it) == key }) removingKey = null
+    }
 
     val loggedIn = BilibiliApi.parseSelfMid() != null
+    RegisterDuoPrimaryFocus(
+        "watchlater_primary",
+        if (uiState.items.isNotEmpty()) firstItemFocus else retryFocus,
+    )
 
     LaunchedEffect(Unit) {
         if (loggedIn) viewModel.load()
     }
     LaunchedEffect(loggedIn) {
         if (!loggedIn) {
-            delay(80)
-            runCatching { retryFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(retryFocus, entryEpoch)
         }
     }
     LaunchedEffect(loggedIn, uiState.isLoading, uiState.items.size) {
@@ -123,15 +149,36 @@ fun WatchLaterScreen(
             )
         }
     }
-    LaunchedEffect(uiState.isLoading, uiState.items.size) {
-        if (uiState.items.isNotEmpty() && !uiState.isLoading) {
-            delay(80)
-            runCatching { firstItemFocus.requestPageFocus() }
+    LaunchedEffect(uiState.isLoading, uiState.items.size, uiState.error) {
+        if (!uiState.isLoading) {
+            val epoch = if (listFocusEpoch >= 0L) listFocusEpoch else entryEpoch
+            if (uiState.items.isNotEmpty()) {
+                val savedKey = lastFocusedKey
+                val savedIndex = if (savedKey != null && DuoPageFocusGate.railLocked.not()) {
+                    uiState.items.indexOfFirst { watchLaterKey(it) == savedKey }
+                } else {
+                    -1
+                }
+                if (savedIndex >= 0) {
+                    val target = if (savedIndex == 0) firstItemFocus
+                    else itemFocuses.getOrPut(savedKey!!) { FocusRequester() }
+                    scope.launch {
+                        runCatching { listState.scrollToItem(savedIndex) }
+                        requestDuoFocusWhenReady(target, epoch, maxFrames = 4)
+                    }
+                } else {
+                    requestDuoFocusWhenReady(firstItemFocus, epoch)
+                }
+            } else if (uiState.error != null) {
+                requestDuoFocusWhenReady(retryFocus, epoch)
+            }
+            listFocusEpoch = -1L
         }
         if (uiState.items.isEmpty()) onFocusCleared()
     }
     LaunchedEffect(uiState.actionError) {
         uiState.actionError?.let {
+            removingKey = null
             Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
             viewModel.clearActionError()
         }
@@ -231,11 +278,18 @@ fun WatchLaterScreen(
                             items = uiState.items,
                             key = { _, it -> "${it.aid}_${it.cid}_${it.addAt}" },
                         ) { index, item ->
+                            val itemKey = watchLaterKey(item)
+                            val removing = removingKey == itemKey
+                            Box(modifier = Modifier.animateItemPlacement()) {
+                            DuoCollapsibleRow(removing = removing) {
                             WatchLaterRow(
                                 item = item,
-                                firstFocus = if (index == 0) firstItemFocus else null,
+                                firstFocus = if (removing) null else if (index == 0) firstItemFocus
+                                else itemFocuses.getOrPut(itemKey) { FocusRequester() },
+                                removing = removing,
                                 onFocusChanged = { focused ->
                                     if (focused) {
+                                        lastFocusedKey = itemKey
                                         onVideoFocused(item.toTopPreview())
                                     } else {
                                         onFocusCleared()
@@ -247,6 +301,8 @@ fun WatchLaterScreen(
                                     confirmRemove = item
                                 },
                             )
+                            }
+                            }
                         }
                         item(key = "footer") {
                             Box(
@@ -273,9 +329,27 @@ fun WatchLaterScreen(
             confirmText = "移除",
             danger = true,
             onConfirm = {
+                val key = watchLaterKey(item)
+                val index = uiState.items.indexOfFirst { watchLaterKey(it) == key }
+                val nextItem = uiState.items.getOrNull(index + 1) ?: uiState.items.getOrNull(index - 1)
+                val nextKey = nextItem?.let(::watchLaterKey)
                 confirmRemove = null
                 removeFocus = null
-                viewModel.remove(item)
+                lastFocusedKey = nextKey
+                val epoch = DuoFocusController.interactionEpoch()
+                listFocusEpoch = epoch
+                if (nextItem != null && nextKey != null) {
+                    val target = if (nextKey == uiState.items.firstOrNull()?.let(::watchLaterKey)) {
+                        firstItemFocus
+                    } else {
+                        itemFocuses.getOrPut(nextKey) { FocusRequester() }
+                    }
+                    scope.launch { requestDuoFocusWhenReady(target, epoch, maxFrames = 4) }
+                }
+                removingKey = key
+                DuoDeferred.runAfter(DuoMotion.COLLAPSE_MS.toLong()) {
+                    viewModel.remove(item)
+                }
             },
             onCancel = { closeRemoveConfirm() },
             session = null,
@@ -287,6 +361,7 @@ fun WatchLaterScreen(
 private fun WatchLaterRow(
     item: WatchLaterItem,
     firstFocus: FocusRequester?,
+    removing: Boolean = false,
     onFocusChanged: (Boolean) -> Unit,
     onClick: () -> Unit,
     onRemove: (FocusRequester) -> Unit,
@@ -294,6 +369,7 @@ private fun WatchLaterRow(
     var contentFocused by remember { mutableStateOf(false) }
     var actionFocused by remember { mutableStateOf(false) }
     val actionFocus = remember { FocusRequester() }
+    val pressSource = remember { MutableInteractionSource() }
     val duration = item.duration.coerceAtLeast(0)
     // PGC seasons come back as one entry whose duration is the sum of every
     // episode (e.g. 366:40:50) and whose progress is in that aggregate. Showing
@@ -301,11 +377,15 @@ private fun WatchLaterRow(
     // entries as a season and only show title/owner/added date.
     val aggregate = duration > AGGREGATE_DURATION_SECONDS
     val progress = item.progress.coerceIn(0L, duration)
-    val progressFraction = if (duration > 0) {
+    val targetFraction = if (duration > 0) {
         (progress.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }
+    val progressFraction = cn.xfangfang.biliduo.ui.duo.rememberDuoAnimatedProgress(
+        target = targetFraction,
+        resetKey = item.bvid to item.addAt,
+    )
     val addedText = remember(item.addAt) {
         if (item.addAt <= 0) "" else SimpleDateFormat("MM/dd", Locale.getDefault())
             .format(Date(item.addAt * 1000))
@@ -334,7 +414,12 @@ private fun WatchLaterRow(
                     contentFocused = it.isFocused
                     onFocusChanged(it.isFocused)
                 }
-                .duoClickable(onClick = onClick)
+                .then(
+                    if (removing) Modifier
+                    else Modifier
+                        .duoPressEffect(pressSource)
+                        .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+                )
                 .padding(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -432,18 +517,20 @@ private fun WatchLaterRow(
             }
         }
 
-        Spacer(Modifier.width(4.dp))
+        if (!removing) {
+            Spacer(Modifier.width(4.dp))
 
-        DuoIconAction(
-            icon = Icons.Outlined.DeleteOutline,
-            contentDescription = "移出稍后再看",
-            tint = if (actionFocused) DuoPalette.Secondary else DuoPalette.Tertiary,
-            onFocusChanged = { actionFocused = it },
-            modifier = Modifier
-                .padding(end = 8.dp)
-                .focusRequester(actionFocus),
-            onClick = { onRemove(actionFocus) },
-        )
+            DuoIconAction(
+                icon = Icons.Outlined.DeleteOutline,
+                contentDescription = "移出稍后再看",
+                tint = if (actionFocused) DuoPalette.Secondary else DuoPalette.Tertiary,
+                onFocusChanged = { actionFocused = it },
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .focusRequester(actionFocus),
+                onClick = { onRemove(actionFocus) },
+            )
+        }
     }
 }
 

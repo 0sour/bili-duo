@@ -1,0 +1,1014 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bili-Duo · 统一动效系统设计评审</title>
+<style>
+  :root {
+    --bg: #0b0b0e;
+    --bg-soft: #101014;
+    --panel: #141418;
+    --panel-2: #1c1c22;
+    --panel-3: #26262e;
+    --panel-4: #32323c;
+    --line: #2e2e38;
+    --line-strong: #42424e;
+    --text: #f5f5f7;
+    --text-2: #a9a9b4;
+    --text-3: #73737f;
+    --pink: #fb7299;
+    --pink-ink: #b02a5b;
+    --on-pink: #1a0710;
+    --blue: #00a1d6;
+    --green: #4cc38a;
+    --amber: #f5a524;
+    --red: #f2555a;
+    --ring: #f5f5f7;
+    --ring-halo: rgba(0, 0, 0, .55);
+    --scrim: rgba(0, 0, 0, .58);
+    --key-bg: rgba(255, 255, 255, .07);
+    --key-border: rgba(255, 255, 255, .30);
+    --dur-focus: 120ms;
+    --dur-press: 80ms;
+    --dur-release: 140ms;
+    --dur-state: 160ms;
+    --dur-page: 180ms;
+    --dur-push: 200ms;
+    --dur-dialog: 160ms;
+    --dur-sheet: 220ms;
+    --dur-progress: 250ms;
+    --dur-rail: 180ms;
+    --ease-standard: cubic-bezier(.4, 0, .2, 1);
+    --ease-enter: cubic-bezier(0, 0, .2, 1);
+    --ease-exit: cubic-bezier(.4, 0, 1, 1);
+  }
+  body.light {
+    --bg: #e2e3e8;
+    --bg-soft: #eaebf0;
+    --panel: #f3f4f7;
+    --panel-2: #eaebf0;
+    --panel-3: #d8dae1;
+    --panel-4: #c8cad3;
+    --line: #cfd0d8;
+    --line-strong: #acaeba;
+    --text: #111115;
+    --text-2: #383842;
+    --text-3: #53535e;
+    --pink: #fb7299;
+    --pink-ink: #b02a5b;
+    --on-pink: #ffffff;
+    --blue: #006e9c;
+    --green: #237a57;
+    --amber: #8a5a00;
+    --red: #c0353b;
+    --ring: #1b1b20;
+    --ring-halo: rgba(255, 255, 255, .9);
+    --scrim: rgba(0, 0, 0, .42);
+    --key-bg: rgba(17, 17, 21, .05);
+    --key-border: rgba(17, 17, 21, .30);
+  }
+  body.reduce-motion {
+    --dur-focus: 0ms;
+    --dur-press: 0ms;
+    --dur-release: 0ms;
+    --dur-state: 0ms;
+    --dur-page: 0ms;
+    --dur-push: 0ms;
+    --dur-dialog: 0ms;
+    --dur-sheet: 0ms;
+    --dur-progress: 0ms;
+    --dur-rail: 0ms;
+  }
+  * { box-sizing: border-box; }
+  html, body { overflow-x: hidden; }
+  html { background: var(--bg); }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--text);
+    background:
+      radial-gradient(900px 420px at 12% -8%, rgba(251, 114, 153, .14), transparent 60%),
+      radial-gradient(820px 420px at 92% 2%, rgba(0, 161, 214, .10), transparent 62%),
+      var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { width: min(1360px, calc(100% - 36px)); margin: 0 auto; padding: 26px 0 60px; }
+  h1, h2, h3, p { margin: 0; }
+  h2 { font-size: 21px; letter-spacing: -.01em; }
+  h3 { font-size: 15px; }
+  .ico { width: 14px; height: 14px; display: inline-block; vertical-align: -2px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .ico.lg { width: 18px; height: 18px; }
+  .svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+  /* Hero */
+  .hero {
+    position: relative; border: 1px solid var(--line); border-radius: 18px;
+    background: linear-gradient(180deg, rgba(28, 28, 34, .86), rgba(20, 20, 24, .94));
+    padding: 24px 26px 20px; overflow: hidden;
+  }
+  body.light .hero { background: linear-gradient(180deg, rgba(243, 244, 247, .96), rgba(234, 235, 240, .96)); }
+  .hero::before {
+    content: ""; position: absolute; inset: 0;
+    background-image: linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: linear-gradient(180deg, rgba(0,0,0,.7), transparent 78%); pointer-events: none;
+  }
+  .hero > * { position: relative; }
+  .eyebrow { font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--pink); font-weight: 700; }
+  .hero h1 { margin-top: 7px; font-size: clamp(24px, 3.4vw, 34px); line-height: 1.15; letter-spacing: -.02em; }
+  .hero .lede { margin-top: 10px; max-width: 860px; color: var(--text-2); font-size: 13px; line-height: 1.7; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.03); color: var(--text-2); font-size: 11px; white-space: nowrap; }
+  body.light .pill { background: rgba(17,17,21,.03); }
+  .pill.warn { color: var(--amber); border-color: rgba(245, 165, 36, .34); background: rgba(245, 165, 36, .08); }
+  .pill.pink { color: var(--pink); border-color: rgba(251, 114, 153, .32); background: rgba(251, 114, 153, .09); }
+  .controls { display: flex; flex-wrap: wrap; gap: 18px 26px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); align-items: flex-end; }
+  .control-group { display: flex; flex-direction: column; gap: 6px; }
+  .control-label { font-size: 10px; letter-spacing: .08em; color: var(--text-3); text-transform: uppercase; }
+  .seg { display: inline-flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 2px; }
+  .seg button { appearance: none; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; padding: 5px 11px; border-radius: 6px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--panel-4); color: var(--text); }
+  .seg button:focus-visible { outline: 2px solid var(--pink); outline-offset: 1px; }
+  .control-note { font-size: 11px; color: var(--text-3); align-self: center; max-width: 420px; }
+
+  /* Sections */
+  section { margin-top: 30px; }
+  .sec-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+  .sec-head .kicker { font-size: 10px; letter-spacing: .14em; color: var(--pink); font-weight: 700; text-transform: uppercase; }
+  .sec-head .sub { color: var(--text-3); font-size: 12px; max-width: 600px; text-align: right; }
+  .panel { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 16px; }
+  .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .audit-card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 16px; }
+  .audit-card h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+  .badge { display: inline-flex; align-items: center; height: 19px; padding: 0 7px; border-radius: 999px; font-size: 10px; font-weight: 600; }
+  .badge.ok { color: var(--green); background: rgba(76, 195, 138, .10); border: 1px solid rgba(76, 195, 138, .3); }
+  .badge.gap { color: var(--amber); background: rgba(245, 165, 36, .10); border: 1px solid rgba(245, 165, 36, .3); }
+  .audit-card ul { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 12px; line-height: 1.75; }
+  .audit-card li::marker { color: var(--pink); }
+  .audit-card code, .rule code, .demo-note code, .spec-card code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10.5px; color: var(--text-2); background: rgba(255,255,255,.05); border-radius: 4px; padding: 1px 4px; }
+  body.light .audit-card code, body.light .rule code, body.light .spec-card code { background: rgba(17,17,21,.05); }
+
+  /* Token cards/table */
+  .token-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .token { border: 1px solid var(--line); border-radius: 11px; background: var(--panel); padding: 11px 12px; }
+  .token b { display: block; font-size: 17px; letter-spacing: -.01em; }
+  .token span { display: block; margin-top: 2px; font-size: 10px; color: var(--text-3); line-height: 1.45; }
+  .token em { font-style: normal; display: inline-block; margin-top: 6px; font-size: 9.5px; color: var(--pink); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  th, td { text-align: left; padding: 7px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+  thead th { border-top: 0; color: var(--text-3); font-weight: 600; font-size: 10px; letter-spacing: .05em; text-transform: uppercase; }
+  tbody td { color: var(--text-2); }
+  tbody td:first-child { color: var(--text); font-weight: 600; }
+
+  /* Demo grid */
+  .demo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .demo-card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 14px; display: flex; flex-direction: column; gap: 11px; min-width: 0; }
+  .demo-card.wide { grid-column: 1 / -1; }
+  .demo-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .demo-head h3 { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .demo-head .tag { font-size: 9.5px; color: var(--pink); border: 1px solid rgba(251, 114, 153, .32); background: rgba(251, 114, 153, .08); height: 19px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: 999px; font-weight: 600; }
+  .demo-head .tag.keep { color: var(--green); border-color: rgba(76, 195, 138, .3); background: rgba(76, 195, 138, .08); }
+  .demo-head .spec { font-size: 10px; color: var(--text-3); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; white-space: nowrap; }
+  .demo-stage { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 11px; padding: 14px; min-height: 150px; position: relative; overflow: hidden; }
+  .demo-note { font-size: 10.5px; color: var(--text-3); line-height: 1.65; }
+  .btn { appearance: none; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; font-size: 12px; font-weight: 550; padding: 7px 12px; border-radius: 9px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .btn.pink { background: var(--pink); border-color: transparent; color: var(--on-pink); }
+  body.light .btn.pink { color: #fff; }
+  .btn:focus-visible { outline: 2px solid var(--pink); outline-offset: 1px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 10px; }
+  .toolbar .btn { font-size: 11px; padding: 5px 10px; }
+
+  /* Press + focus demos */
+  .press-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .pressable {
+    transform: scale(1);
+    transition: transform var(--dur-release) var(--ease-standard), background-color var(--dur-state) var(--ease-standard), border-color var(--dur-state) var(--ease-standard);
+    will-change: transform;
+    user-select: none;
+  }
+  .pressable.is-pressed, .pressable:active { transform: scale(.97); transition-duration: var(--dur-press); transition-timing-function: var(--ease-enter); }
+  .pressable.round { width: 40px; height: 40px; padding: 0; border-radius: 50%; justify-content: center; }
+  .pressable.card-btn { flex-direction: column; align-items: flex-start; padding: 10px 12px; min-width: 128px; text-align: left; }
+  .pressable.chip-btn { padding: 5px 10px; border-radius: 999px; font-size: 11px; }
+  .kbd { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 9px; border: 1px solid var(--line-strong); border-radius: 4px; padding: 1px 4px; color: var(--text-3); }
+
+  .focus-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .focus-card {
+    position: relative; border-radius: 11px; border: 1px solid var(--line); background: var(--panel); padding: 10px 11px; cursor: pointer;
+    transition: background-color var(--dur-state) var(--ease-standard), border-color var(--dur-state) var(--ease-standard);
+  }
+  .focus-card .fc-title { font-size: 11.5px; font-weight: 600; }
+  .focus-card .fc-sub { font-size: 9.5px; color: var(--text-3); margin-top: 3px; }
+  .focus-card::after {
+    content: ""; position: absolute; inset: -4px; border-radius: 14px; pointer-events: none; opacity: 0;
+    border: 1.5px solid var(--ring); box-shadow: 0 0 0 3.5px var(--ring-halo);
+  }
+  .focus-card.focused::after { animation: ringIn var(--dur-focus) var(--ease-standard) forwards; }
+  .focus-card.focused { background: var(--panel-2); }
+  .focus-card.pressed { transform: scale(.97); transition: transform var(--dur-press) var(--ease-enter); }
+  @keyframes ringIn {
+    from { opacity: 0; transform: scale(.965); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+  /* Tabs demo */
+  .tab-demo { position: relative; }
+  .tab-row { display: flex; gap: 18px; border-bottom: 1px solid var(--line); padding-bottom: 7px; position: relative; }
+  .tab-item { appearance: none; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; font-weight: 550; padding: 0 1px; cursor: pointer; transition: color var(--dur-state) var(--ease-standard); }
+  .tab-item.active { color: var(--pink); font-weight: 650; }
+  .tab-item:focus-visible { outline: 2px solid var(--pink); outline-offset: 4px; border-radius: 3px; }
+  .tab-underline { position: absolute; bottom: -8px; height: 2px; border-radius: 2px; background: var(--pink); transition: left var(--dur-page) var(--ease-standard), width var(--dur-page) var(--ease-standard); }
+  .tab-panel { margin-top: 12px; }
+  .tab-panel.swap-enter { animation: contentIn var(--dur-state) var(--ease-standard); }
+  @keyframes contentIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .tab-panel .fake-card { height: 42px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); }
+
+  /* Chip demo */
+  .chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .demo-chip {
+    appearance: none; border: 1px solid var(--line); background: var(--panel); color: var(--text-2); font: inherit; font-size: 11px; font-weight: 550;
+    padding: 5px 11px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    transition: color var(--dur-state) var(--ease-standard), background-color var(--dur-state) var(--ease-standard), border-color var(--dur-state) var(--ease-standard), transform var(--dur-press) var(--ease-enter);
+  }
+  .demo-chip:active { transform: scale(.97); }
+  .demo-chip.on { color: var(--pink); background: rgba(251, 114, 153, .12); border-color: rgba(251, 114, 153, .6); }
+  .demo-chip .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; transform: scale(0); transition: transform var(--dur-state) var(--ease-standard); }
+  .demo-chip.on .dot { transform: scale(1); }
+  .demo-chip:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+
+  /* Page demo */
+  .page-demo { display: flex; flex-direction: column; gap: 12px; }
+  .top-mini-frame { width: 100%; aspect-ratio: 16 / 9; max-width: 560px; margin: 0 auto; border-radius: 10px; border: 1px solid var(--line-strong); background: #08080a; color: #f5f5f7; position: relative; overflow: hidden; }
+  .top-mini-scene { position: absolute; inset: 0; padding: 16px 18px; display: flex; flex-direction: column; justify-content: space-between; opacity: 0; transition: opacity var(--dur-page) var(--ease-standard); pointer-events: none; background: radial-gradient(55% 80% at 18% 10%, rgba(251,114,153,.2), transparent 70%), linear-gradient(135deg,#14141a,#0b0b0e); }
+  .top-mini-scene.on { opacity: 1; pointer-events: auto; }
+  .top-mini-scene .k { font-size: 7.5px; letter-spacing: .1em; color: #7c7c88; }
+  .top-mini-scene .t { font-size: 16px; font-weight: 700; margin-top: 4px; }
+  .top-mini-scene .d { font-size: 8.5px; color: #a9a9b4; margin-top: 3px; line-height: 1.5; }
+  .bottom-frame { width: 100%; max-width: 560px; aspect-ratio: 4 / 3; margin: 0 auto; border: 1px solid var(--line-strong); border-radius: 11px; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); position: relative; }
+  .bottom-frame .bf-body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
+  .demo-rail { width: 54px; flex: 0 0 54px; border-right: 1px solid var(--line); background: var(--panel-2); padding: 10px 6px; display: flex; flex-direction: column; gap: 8px; align-items: center; transition: width var(--dur-rail) var(--ease-standard), flex-basis var(--dur-rail) var(--ease-standard), opacity var(--dur-rail) var(--ease-standard); overflow: hidden; }
+  .bottom-frame.immersive .demo-rail { width: 0; flex-basis: 0; opacity: 0; border-right-color: transparent; }
+  .demo-rail .ri { width: 34px; height: 30px; flex: 0 0 30px; border-radius: 8px; display: grid; place-items: center; color: var(--text-3); }
+  .demo-rail .ri.on { background: rgba(251, 114, 153, .12); color: var(--pink); }
+  .bf-main { flex: 1; min-width: 0; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px; position: relative; }
+  .demo-page { position: absolute; inset: 0; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px; opacity: 0; pointer-events: none; }
+  .demo-page.on { opacity: 1; pointer-events: auto; }
+  .demo-page.page-rail-in { animation: pageRailIn var(--dur-page) var(--ease-standard); }
+  .demo-page.page-push-in { animation: pagePushIn var(--dur-push) var(--ease-standard); }
+  .demo-page.page-pop-in { animation: pagePopIn var(--dur-page) var(--ease-standard); }
+  @keyframes pageRailIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes pagePushIn { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: translateX(0); } }
+  @keyframes pagePopIn { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: translateX(0); } }
+  .dp-title { font-size: 12px; font-weight: 650; display: flex; align-items: center; gap: 5px; }
+  .dp-tabs { display: flex; gap: 12px; font-size: 10px; color: var(--text-3); border-bottom: 1px solid var(--line); padding-bottom: 5px; }
+  .dp-tabs b { color: var(--pink); }
+  .dp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .dp-card { border-radius: 7px; border: 1px solid var(--line); background: var(--panel); overflow: hidden; }
+  .dp-card .thumb { height: 54px; background: linear-gradient(135deg,#262832,#1b1c24); position: relative; }
+  .dp-card .thumb::after { content: ""; position: absolute; inset: 0; background: radial-gradient(60% 70% at 25% 20%, rgba(251,114,153,.22), transparent 70%), radial-gradient(60% 70% at 85% 85%, rgba(0,161,214,.18), transparent 70%); }
+  .dp-card .m { padding: 4px 5px 5px; font-size: 7.5px; color: var(--text-2); line-height: 1.35; }
+  .dp-list { display: flex; flex-direction: column; gap: 6px; }
+  .dp-row { display: flex; gap: 7px; align-items: center; border: 1px solid var(--line); background: var(--panel); border-radius: 7px; padding: 6px; }
+  .dp-row .thumb { width: 54px; height: 31px; border-radius: 5px; background: linear-gradient(135deg,#262832,#1b1c24); flex: 0 0 auto; }
+  .dp-row .txt { font-size: 8.5px; color: var(--text-2); line-height: 1.35; }
+  .dp-player { display: flex; gap: 10px; flex: 1; min-height: 0; }
+  .dp-player .pl { width: 42%; display: flex; flex-direction: column; gap: 8px; }
+  .dp-player .pr { flex: 1; border-left: 1px solid var(--line); padding-left: 9px; display: flex; flex-direction: column; gap: 6px; }
+  .dp-big-btn { width: 30px; height: 30px; border-radius: 50%; background: var(--pink); color: var(--on-pink); display: grid; place-items: center; }
+  body.light .dp-big-btn { color: #fff; }
+  .bottom-frame .modemock { height: 22px; flex: 0 0 22px; background: var(--panel-2); border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 8px; color: var(--text-3); }
+  .bottom-frame .modemock .ml { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); transition: color var(--dur-focus) var(--ease-standard); }
+  .bottom-frame .modemock .md { width: 5px; height: 5px; border-radius: 50%; background: var(--blue); transition: background-color var(--dur-focus) var(--ease-standard); }
+
+  /* Overlay demo */
+  .overlay-demo { position: relative; min-height: 250px; border-radius: 10px; border: 1px solid var(--line); overflow: hidden; background: var(--bg); }
+  .overlay-bg { position: absolute; inset: 0; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .overlay-bg .row { height: 34px; border-radius: 7px; background: var(--panel); border: 1px solid var(--line); }
+  .overlay-scrim { position: absolute; inset: 0; background: var(--scrim); opacity: 0; pointer-events: none; transition: opacity var(--dur-dialog) var(--ease-standard); }
+  .overlay-demo.open .overlay-scrim { opacity: 1; pointer-events: auto; }
+  .overlay-box { position: absolute; left: 50%; top: 50%; width: 230px; border-radius: 11px; border: 1px solid var(--line-strong); background: var(--panel-2); padding: 12px; z-index: 2; opacity: 0; pointer-events: none; transform: translate(-50%, -50%) scale(.96); transition: opacity var(--dur-dialog) var(--ease-standard), transform var(--dur-dialog) var(--ease-standard); }
+  .overlay-demo.open .overlay-box { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1); }
+  .overlay-box .ot { font-size: 12px; font-weight: 650; margin-bottom: 8px; }
+  .overlay-box .orow { display: flex; align-items: center; justify-content: space-between; height: 25px; padding: 0 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); font-size: 9.5px; color: var(--text-2); margin-top: 5px; }
+  .overlay-box .orow b { color: var(--text); font-weight: 550; }
+  .overlay-box .orow span { color: var(--pink); }
+  .side-sheet { position: absolute; right: 0; top: 0; bottom: 0; width: 190px; background: var(--panel-2); border-left: 1px solid var(--line-strong); padding: 12px; z-index: 3; transform: translateX(100%); transition: transform var(--dur-sheet) var(--ease-standard); }
+  .overlay-demo.sheet-open .side-sheet { transform: translateX(0); }
+  .side-sheet .ot { font-size: 11px; font-weight: 650; margin-bottom: 8px; }
+  .side-sheet .orow { height: 24px; border-radius: 5px; background: var(--panel); border: 1px solid var(--line); margin-top: 5px; font-size: 9px; color: var(--text-2); display: flex; align-items: center; padding: 0 7px; }
+
+  /* List / progress / switch demo */
+  .list-demo { display: flex; flex-direction: column; gap: 6px; position: relative; }
+  .list-demo .lrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; padding: 0 9px; border-radius: 7px; background: var(--panel); border: 1px solid var(--line); font-size: 10px; color: var(--text-2); transition: opacity var(--dur-state) var(--ease-standard), transform var(--dur-state) var(--ease-standard), max-height var(--dur-state) var(--ease-standard), margin var(--dur-state) var(--ease-standard), padding var(--dur-state) var(--ease-standard); max-height: 30px; overflow: hidden; }
+  .list-demo .lrow.removing { opacity: 0; transform: translateX(10px); max-height: 0; padding-top: 0; padding-bottom: 0; border-width: 0; }
+  .list-demo .lrow .del { color: var(--red); font-size: 9px; }
+  .progress-line { display: flex; align-items: center; gap: 8px; }
+  .bar-track { flex: 1; height: 4px; border-radius: 2px; background: var(--panel-4); overflow: hidden; }
+  .bar-fill { height: 100%; width: 22%; background: var(--pink); border-radius: 2px; transition: width var(--dur-progress) linear; }
+  .bar-num { font-size: 9px; color: var(--text-3); font-variant-numeric: tabular-nums; min-width: 28px; text-align: right; }
+  .skeleton-row { display: flex; gap: 8px; margin-top: 10px; opacity: 0; max-height: 0; transition: opacity var(--dur-state) var(--ease-standard), max-height var(--dur-state) var(--ease-standard); overflow: hidden; }
+  .skeleton-row.on { opacity: 1; max-height: 48px; }
+  .sk-card { flex: 1; height: 42px; border-radius: 7px; background: linear-gradient(100deg, var(--panel) 30%, var(--panel-3) 50%, var(--panel) 70%); background-size: 240% 100%; animation: shimmer 1000ms linear infinite; border: 1px solid var(--line); }
+  body.reduce-motion .sk-card { animation: none; }
+  @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -40% 0; } }
+  .switch-row { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-2); margin-top: 8px; }
+  .demo-switch { appearance: none; width: 38px; height: 22px; border-radius: 11px; background: var(--panel-4); border: 1px solid var(--line-strong); position: relative; cursor: pointer; transition: background-color var(--dur-state) var(--ease-standard), border-color var(--dur-state) var(--ease-standard); padding: 0; }
+  .demo-switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--text-2); transition: transform var(--dur-state) var(--ease-standard), background-color var(--dur-state) var(--ease-standard); }
+  .demo-switch[aria-checked="true"] { background: rgba(251, 114, 153, .28); border-color: rgba(251, 114, 153, .65); }
+  .demo-switch[aria-checked="true"]::after { transform: translateX(16px); background: var(--pink); }
+
+  /* Top scene demo */
+  .top-demo-frame { width: 100%; max-width: 680px; aspect-ratio: 16 / 9; margin: 0 auto; border-radius: 11px; border: 1px solid var(--line-strong); overflow: hidden; position: relative; background: #08080a; color: #f5f5f7; }
+  .top-demo-scene { position: absolute; inset: 0; padding: 20px 22px; display: flex; flex-direction: column; justify-content: space-between; opacity: 0; transition: opacity var(--dur-page) var(--ease-standard); background: radial-gradient(55% 80% at 18% 10%, rgba(251,114,153,.2), transparent 70%), radial-gradient(55% 70% at 88% 82%, rgba(0,161,214,.16), transparent 70%), linear-gradient(135deg,#14141a,#0b0b0e); }
+  .top-demo-scene.on { opacity: 1; }
+  .top-demo-scene .tk { font-size: 8px; letter-spacing: .12em; color: #8f8f9c; }
+  .top-demo-scene .tt { font-size: 22px; font-weight: 700; line-height: 1.2; }
+  .top-demo-scene .td { font-size: 9.5px; color: #a9a9b4; line-height: 1.6; max-width: 340px; }
+  .top-demo-scene .tf { display: flex; justify-content: space-between; font-size: 7.5px; color: #7c7c88; }
+
+  /* Spec / rules */
+  .spec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .spec-card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 16px; }
+  .spec-card h3 { margin-bottom: 9px; }
+  .spec-card ul, .spec-card ol { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 12px; line-height: 1.75; }
+  .spec-card li::marker { color: var(--pink); }
+  .rule { display: flex; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-2); line-height: 1.6; }
+  .rule:first-of-type { border-top: 0; }
+  .rule b { color: var(--text); font-weight: 600; flex: 0 0 110px; }
+  .foot-note { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--text-3); font-size: 11px; line-height: 1.7; }
+
+  @media (max-width: 1000px) {
+    .two-col, .demo-grid, .spec-grid { grid-template-columns: 1fr; }
+    .token-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 720px) {
+    .wrap { width: calc(100% - 20px); padding-top: 14px; }
+    .hero { padding: 18px 16px; }
+    .sec-head { flex-direction: column; align-items: flex-start; }
+    .sec-head .sub { text-align: left; }
+    .focus-cards { grid-template-columns: 1fr; }
+    .token-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<svg class="svg-defs" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5v8.5h-5v-5H9v5H4z"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l4 4"/></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c.7-4 3.4-5.6 7-5.6s6.3 1.6 7 5.6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.2"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M18 6l-1.6 1.6M7.6 16.4L6 18"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.9 2.6L8.2 13.3 4.2 9.6 9.6 9z"/></symbol>
+  </defs>
+</svg>
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow">BILI-DUO · MOTION SYSTEM</div>
+    <h1>统一动效系统：设计评审</h1>
+    <p class="lede">
+      把设计规范里的动效真正落地到全应用：所有可见操作都有克制、一致的反馈（焦点、按下、标签切换、
+      页面切换、浮层、进度、加载），并在 120Hz 双屏与视频播放场景下保持流畅、不抢帧、尊重“减弱动态效果”。
+    </p>
+    <div class="meta-row">
+      <span class="pill warn">预览稿 · 尚未改动 App 代码 / 未安装</span>
+      <span class="pill">目标：下屏 640×480dp @120Hz · 上屏 832×468dp</span>
+      <span class="pill pink">动效原则：短、可预期、只动视觉不动布局</span>
+      <span class="pill">遵循系统动画缩放（scale=0 直接切换）</span>
+    </div>
+    <div class="controls">
+      <div class="control-group">
+        <span class="control-label">主题</span>
+        <div class="seg" role="group" aria-label="主题">
+          <button type="button" data-theme="dark" aria-pressed="true">深色</button>
+          <button type="button" data-theme="light" aria-pressed="false">浅色</button>
+        </div>
+      </div>
+      <div class="control-group">
+        <span class="control-label">动态效果</span>
+        <div class="seg" role="group" aria-label="动态效果">
+          <button type="button" data-motion="normal" aria-pressed="true">正常</button>
+          <button type="button" data-motion="reduce" aria-pressed="false">减弱 / 关闭</button>
+        </div>
+      </div>
+      <span class="control-note">切换“减弱 / 关闭”模拟系统 <code>ANIMATOR_DURATION_SCALE=0</code>：所有动效应变为直接切换。</span>
+    </div>
+  </header>
+
+  <section id="audit">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">01 · 现状</div>
+        <h2>已有动效 vs 规范差距</h2>
+      </div>
+      <div class="sub">对照 <code>docs/ui/DESIGN_SYSTEM.md §10</code> 与全代码扫描结果。</div>
+    </div>
+    <div class="two-col">
+      <div class="audit-card">
+        <h3><span class="badge ok">已有</span>少量动效已落地</h3>
+        <ul>
+          <li><code>NavHost</code> 全局淡入 160ms / 淡出 120ms；部分播放器路由 popExit 是默认 spring 横滑（不一致）。</li>
+          <li>左侧 rail 展开/收起宽度动画 180ms；焦点环 120ms 淡入、失焦立即消失防残影。</li>
+          <li>单屏播放器 HUD 淡入/淡出、右侧菜单滑入 220ms、加载层淡入/淡出 160ms。</li>
+          <li>首页直播分区展开/收起 160ms；网格按行滚动 140ms；上屏只读层淡入 140ms / 淡出 220ms。</li>
+          <li>Coil 全局 crossfade 约 200ms；弹幕/直播滚动是唯一持续动画。</li>
+        </ul>
+      </div>
+      <div class="audit-card">
+        <h3><span class="badge gap">缺失</span>大部分交互仍是瞬间跳变</h3>
+        <ul>
+          <li><strong>按钮无按下反馈</strong>：<code>duoClickable</code> 只有触摸 ripple，无 0.97 缩放；手柄 A 键确认完全没有视觉反馈。</li>
+          <li><strong>标签/Chip 切换无动画</strong>：首页 tab、搜索类型、动态筛选、下载筛选、设置分类、播放器/直播右栏 tab、DuoChoice 全是瞬间变色。</li>
+          <li><strong>浮层/弹窗无动画</strong>：DuoChoice、播放设置、直播设置、PGC 筛选、UpdateOverlay、确认层、动态阅读层瞬间出现。</li>
+          <li><strong>页面切换无位移</strong>：只有纯淡入淡出，没有规范的 8dp 位移；push/pop 与 rail 切页没有区分。</li>
+          <li><strong>内容切换无过渡</strong>：tab 内容、loading→content、空态/错误切换瞬间替换。</li>
+          <li><strong>其他</strong>：开关拇指瞬间跳、进度条瞬间跳、模式条瞬间变色、上屏场景切换瞬间替换、无骨架屏；未显式读取系统动画缩放。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="tokens">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">02 · TOKENS</div>
+        <h2>时长、曲线与层级</h2>
+      </div>
+      <div class="sub">数值沿用/扩展 <code>DESIGN_SYSTEM §10</code>；全部通过统一 token 引用，便于一处调整。</div>
+    </div>
+    <div class="token-grid">
+      <div class="token"><b>80 ms</b><span>按下：scale → 0.97</span><em>LinearOutSlowIn</em></div>
+      <div class="token"><b>120 ms</b><span>焦点环进入、模式条/颜色状态、开关</span><em>FastOutSlowIn</em></div>
+      <div class="token"><b>160 ms</b><span>弹窗/浮层、标签内容、颜色过渡</span><em>FastOutSlowIn</em></div>
+      <div class="token"><b>180 ms</b><span>页面切换、标签下划线、rail 展开</span><em>FastOutSlowIn</em></div>
+      <div class="token"><b>220 ms</b><span>侧边面板 / bottom sheet 滑入</span><em>FastOutSlowIn</em></div>
+      <div class="token"><b>250 ms</b><span>进度条数值（仅视觉条，数字直接跳）</span><em>Linear</em></div>
+      <div class="token"><b>1000 ms</b><span>骨架屏微光（仅加载态，非视频播放中）</span><em>Linear</em></div>
+      <div class="token"><b>0 ms</b><span>系统“移除动画”时全部直接切换</span><em>reduce-motion</em></div>
+    </div>
+    <div class="panel">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>曲线 token</th><th>CSS / Compose</th><th>用途</th></tr></thead>
+          <tbody>
+            <tr><td>标准 <code>FastOutSlowIn</code></td><td><code>cubic-bezier(.4,0,.2,1)</code></td><td>页面、标签、浮层、焦点进入、颜色变化</td></tr>
+            <tr><td>进入 <code>LinearOutSlowIn</code></td><td><code>cubic-bezier(0,0,.2,1)</code></td><td>按下缩放、从外部进入的位移</td></tr>
+            <tr><td>退出 <code>FastOutLinearIn</code></td><td><code>cubic-bezier(.4,0,1,1)</code></td><td>关闭/离场比入场更快</td></tr>
+            <tr><td>进度 <code>Linear</code></td><td><code>linear</code></td><td>进度条、骨架屏微光</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="demos">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">03 · SPECIMENS</div>
+        <h2>交互样本（可点击操作）</h2>
+      </div>
+      <div class="sub">下面每个样本都可直接点击/按键；切换顶部“减弱 / 关闭”会验证 0ms 模式。</div>
+    </div>
+    <div class="demo-grid">
+      <article class="demo-card" data-variant="press">
+        <div class="demo-head">
+          <h3><span class="tag">新增</span>按钮 / 卡片按下反馈</h3>
+          <span class="spec">80ms ↓ · 140ms ↑ · scale .97</span>
+        </div>
+        <div class="demo-stage">
+          <div class="press-row">
+            <button type="button" class="btn pink pressable" data-pulse>确认</button>
+            <button type="button" class="btn pressable" data-pulse>取消</button>
+            <button type="button" class="btn pressable round" data-pulse aria-label="播放"><svg class="ico lg"><use href="#i-play"/></svg></button>
+            <span class="pressable chip-btn btn" data-pulse>1080P60</span>
+            <span class="pressable card-btn btn" data-pulse><span>卡片 / 列表行</span><span class="kbd">A 确认也触发一次按下脉冲</span></span>
+          </div>
+        </div>
+        <p class="demo-note">统一在 <code>duoClickable</code> 内实现：触摸按下跟随手指；手柄 A/Enter 激活时播放 70–80ms 的缩放脉冲，让确认动作有可见反馈；保留现有 ripple 并裁剪到形状内。</p>
+      </article>
+
+      <article class="demo-card" data-variant="focus">
+        <div class="demo-head">
+          <h3><span class="tag">增强</span>焦点环进入</h3>
+          <span class="spec">120ms · opacity + scale .965→1</span>
+        </div>
+        <div class="demo-stage">
+          <div class="focus-cards" id="focusCards">
+            <div class="focus-card focused" tabindex="0"><div class="fc-title">推荐卡片 1</div><div class="fc-sub">点击/方向键切换焦点</div></div>
+            <div class="focus-card" tabindex="0"><div class="fc-title">推荐卡片 2</div><div class="fc-sub">旧环立即消失，无残影</div></div>
+            <div class="focus-card" tabindex="0"><div class="fc-title">推荐卡片 3</div><div class="fc-sub">新环淡入 + 轻微放大</div></div>
+          </div>
+        </div>
+        <p class="demo-note">保持 4dp 空隙 + 1.5dp 环 + 3.5dp 对比边；<strong>失焦仍立即消失</strong>（避免旧环残影/双环），只给新环 120ms 淡入 + 0.965→1.0 的轻微缩放；不做跨节点滑动或呼吸动画。</p>
+      </article>
+
+      <article class="demo-card" data-variant="tabs">
+        <div class="demo-head">
+          <h3><span class="tag">新增</span>标签页切换</h3>
+          <span class="spec">下划线 180ms · 内容 160ms + 8dp</span>
+        </div>
+        <div class="demo-stage">
+          <div class="tab-demo">
+            <div class="tab-row" id="demoTabs">
+              <button type="button" class="tab-item">直播</button>
+              <button type="button" class="tab-item active">推荐</button>
+              <button type="button" class="tab-item">热门</button>
+              <button type="button" class="tab-item">排行</button>
+              <button type="button" class="tab-item">番剧</button>
+              <button type="button" class="tab-item">影视</button>
+              <span class="tab-underline" id="tabUnderline"></span>
+            </div>
+            <div class="tab-panel" id="tabPanel">
+              <div class="fake-card"></div>
+              <div class="fake-card" style="margin-top:7px"></div>
+            </div>
+          </div>
+        </div>
+        <p class="demo-note">点击 tab：下划线/胶囊在旧位置之间平滑移动（180ms），文字颜色 160ms 过渡，内容容器做 160ms 淡入 + 8dp 上移；选中状态不引发布局变化，焦点规则仍保持“点击留 tab、L1/R1 进内容”。</p>
+      </article>
+
+      <article class="demo-card" data-variant="chips">
+        <div class="demo-head">
+          <h3><span class="tag">新增</span>Chip / 筛选切换</h3>
+          <span class="spec">160ms color / border · 无位移</span>
+        </div>
+        <div class="demo-stage">
+          <div class="chip-row" id="demoChips">
+            <button type="button" class="demo-chip on"><span class="dot"></span>全部</button>
+            <button type="button" class="demo-chip"><span class="dot"></span>视频</button>
+            <button type="button" class="demo-chip"><span class="dot"></span>图文</button>
+          </div>
+          <div class="chip-row" style="margin-top:10px" id="demoSortChips">
+            <button type="button" class="demo-chip on"><span class="dot"></span>综合排序</button>
+            <button type="button" class="demo-chip"><span class="dot"></span>最多播放</button>
+            <button type="button" class="demo-chip"><span class="dot"></span>最新发布</button>
+          </div>
+        </div>
+        <p class="demo-note">Chip 选中只动画颜色/描边/圆点缩放（160ms），尺寸不变；L2/R2 快速循环时不抖动、不引发布局回流。</p>
+      </article>
+
+      <article class="demo-card wide" data-variant="page">
+        <div class="demo-head">
+          <h3><span class="tag">新增</span>页面切换：Rail 切页 / Push / Pop / 沉浸播放</h3>
+          <span class="spec">rail 180ms fade+8dp · push 200ms 28dp · pop 180ms</span>
+        </div>
+        <div class="toolbar">
+          <button type="button" class="btn" data-page-action="rail">Rail 切页：首页 → 动态</button>
+          <button type="button" class="btn" data-page-action="push">Push：打开 UP 主空间</button>
+          <button type="button" class="btn" data-page-action="pop">Pop：返回上一页</button>
+          <button type="button" class="btn" data-page-action="player">进入播放器（收起 rail）</button>
+          <button type="button" class="btn" data-page-action="home">回到首页</button>
+        </div>
+        <div class="page-demo">
+          <div class="top-mini-frame" id="topMini">
+            <div class="top-mini-scene on" data-scene="home">
+              <div><div class="k">HOME · 上屏预览</div><div class="t">推荐 · 等待选择</div></div>
+              <div class="d">焦点落在卡片时显示封面、简介与 UP 主；切换页面时 180ms 交叉淡化。</div>
+            </div>
+            <div class="top-mini-scene" data-scene="dynamic">
+              <div><div class="k">DYNAMIC · 上屏预览</div><div class="t">关注动态</div></div>
+              <div class="d">下屏焦点变化驱动上屏只读预览。</div>
+            </div>
+            <div class="top-mini-scene" data-scene="channel">
+              <div><div class="k">SPACE · 上屏环境页</div><div class="t">UP 主空间</div></div>
+              <div class="d">只读展示 UP 主资料与当前视频。</div>
+            </div>
+            <div class="top-mini-scene" data-scene="player">
+              <div><div class="k">PLAYER · 视频</div><div class="t">视频播放中</div></div>
+              <div class="d">上屏只保留视频画面；播放期间不叠加持续动效。</div>
+            </div>
+          </div>
+          <div class="bottom-frame" id="bottomFrame">
+            <div class="bf-body">
+              <div class="demo-rail" id="demoRail">
+                <span class="ri on"><svg class="ico"><use href="#i-home"/></svg></span>
+                <span class="ri"><svg class="ico"><use href="#i-layers"/></svg></span>
+                <span class="ri"><svg class="ico"><use href="#i-search"/></svg></span>
+                <span class="ri"><svg class="ico"><use href="#i-person"/></svg></span>
+              </div>
+              <div class="bf-main">
+                <div class="demo-page on" data-page="home">
+                  <div class="dp-title">首页</div>
+                  <div class="dp-tabs"><span>直播</span><b>推荐</b><span>热门</span><span>排行</span></div>
+                  <div class="dp-grid">
+                    <div class="dp-card"><div class="thumb"></div><div class="m">推荐卡片 1</div></div>
+                    <div class="dp-card"><div class="thumb"></div><div class="m">推荐卡片 2</div></div>
+                    <div class="dp-card"><div class="thumb"></div><div class="m">推荐卡片 3</div></div>
+                    <div class="dp-card"><div class="thumb"></div><div class="m">推荐卡片 4</div></div>
+                    <div class="dp-card"><div class="thumb"></div><div class="m">推荐卡片 5</div></div>
+                    <div class="dp-card"><div class="thumb"></div><div class="m">推荐卡片 6</div></div>
+                  </div>
+                </div>
+                <div class="demo-page" data-page="dynamic">
+                  <div class="dp-title">动态</div>
+                  <div class="dp-tabs"><b>全部</b><span>视频</span><span>图文</span></div>
+                  <div class="dp-list">
+                    <div class="dp-row"><span class="thumb"></span><span class="txt">关注动态卡片 · 正文摘要</span></div>
+                    <div class="dp-row"><span class="thumb"></span><span class="txt">视频动态 · 作者与标题</span></div>
+                    <div class="dp-row"><span class="thumb"></span><span class="txt">图文动态 · 图片计数</span></div>
+                  </div>
+                </div>
+                <div class="demo-page" data-page="channel">
+                  <div class="dp-title"><svg class="ico"><use href="#i-back"/></svg>UP 主空间</div>
+                  <div class="dp-list">
+                    <div class="dp-row"><span class="thumb"></span><span class="txt">投稿视频 · 标题 / 播放数</span></div>
+                    <div class="dp-row"><span class="thumb"></span><span class="txt">投稿视频 · 标题 / 播放数</span></div>
+                    <div class="dp-row"><span class="thumb"></span><span class="txt">投稿视频 · 标题 / 播放数</span></div>
+                  </div>
+                </div>
+                <div class="demo-page" data-page="player">
+                  <div class="dp-player">
+                    <div class="pl">
+                      <div class="dp-title"><svg class="ico"><use href="#i-back"/></svg>视频标题</div>
+                      <div class="dp-tabs"><b>简介</b><span>评论</span><span>分P</span></div>
+                      <div style="display:flex;gap:8px;align-items:center;margin-top:4px"><span class="dp-big-btn"><svg class="ico"><use href="#i-pause"/></svg></span><span class="txt">播放控制</span></div>
+                    </div>
+                    <div class="pr">
+                      <div class="dp-tabs"><b>简介</b><span>评论</span></div>
+                      <div class="dp-row"><span class="thumb"></span><span class="txt">右栏内容 · 淡入</span></div>
+                      <div class="dp-row"><span class="thumb"></span><span class="txt">焦点在播放控制</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="modemock">
+              <span class="ml"><span class="md" id="modeDot"></span><span id="modeLabel">浏览</span></span>
+              <span>A 返回　B 确认</span>
+            </div>
+          </div>
+        </div>
+        <p class="demo-note">统一规则：Rail 切页与同层页面切换使用 180ms 淡入 + 8dp 上移；Push 压栈页从右侧 28dp 滑入 200ms，Pop 反向 180ms；进入播放器时 rail 宽度 180ms 收起，下屏内容 200ms 淡入 + 12dp 上移；上屏场景 180ms 交叉淡化。<strong>不改变</strong>页面内部的焦点顺序与滚动位置。</p>
+      </article>
+
+      <article class="demo-card" data-variant="overlay">
+        <div class="demo-head">
+          <h3><span class="tag">新增</span>浮层 / 弹窗 / 侧面板</h3>
+          <span class="spec">dialog 160ms scale .96→1 · sheet 220ms</span>
+        </div>
+        <div class="toolbar">
+          <button type="button" class="btn" data-overlay-action="dialog">打开居中弹窗</button>
+          <button type="button" class="btn" data-overlay-action="sheet">打开右侧面板</button>
+          <button type="button" class="btn" data-overlay-action="close">关闭</button>
+        </div>
+        <div class="overlay-demo" id="overlayDemo">
+          <div class="overlay-bg">
+            <div class="row"></div><div class="row"></div><div class="row"></div><div class="row"></div>
+          </div>
+          <div class="overlay-scrim" data-overlay-action="close"></div>
+          <div class="overlay-box" id="overlayBox">
+            <div class="ot">播放设置</div>
+            <div class="orow"><b>显示弹幕</b><span>开</span></div>
+            <div class="orow"><b>不透明度</b><span>70%</span></div>
+            <div class="orow"><b>字号</b><span>标准</span></div>
+            <div class="orow"><b>显示区域</b><span>全屏</span></div>
+          </div>
+          <div class="side-sheet" id="sideSheet">
+            <div class="ot">更多设置</div>
+            <div class="orow">播放行为</div>
+            <div class="orow">画面比例</div>
+            <div class="orow">字幕样式</div>
+          </div>
+        </div>
+        <p class="demo-note">居中浮层：scrim 淡入 140ms + 卡片 160ms <code>scale .96→1</code> + 淡入；右侧面板：220ms 滑入 + 160ms 淡入。关闭时反向更快（120ms）。<strong>入场动画不得延迟聚焦</strong>：焦点目标节点必须在首帧就挂载；关闭时先同步恢复 opener 焦点，离场视觉层不可聚焦/不可点击，避免残影抢焦点。</p>
+      </article>
+
+      <article class="demo-card" data-variant="content">
+        <div class="demo-head">
+          <h3><span class="tag">新增</span>列表删除 / 进度 / 开关 / 骨架屏</h3>
+          <span class="spec">删除 160ms · 进度 250ms · 开关 160ms</span>
+        </div>
+        <div class="demo-stage">
+          <div class="list-demo" id="demoList">
+            <div class="lrow focus"><span>已下载 · 视频 A</span><span class="del">删除</span></div>
+            <div class="lrow" id="secondRow"><span>已下载 · 视频 B</span><span class="del">删除</span></div>
+            <div class="lrow"><span>已下载 · 视频 C</span><span class="del">删除</span></div>
+          </div>
+          <div class="toolbar" style="margin:10px 0 0">
+            <button type="button" class="btn" data-content-action="delete">删除第 2 行</button>
+            <button type="button" class="btn" data-content-action="skeleton">切换骨架屏</button>
+            <button type="button" class="btn" data-content-action="progress">进度 22% → 74%</button>
+          </div>
+          <div class="skeleton-row" id="skeletonRow">
+            <div class="sk-card"></div><div class="sk-card"></div><div class="sk-card"></div>
+          </div>
+          <div class="progress-line" style="margin-top:12px">
+            <div class="bar-track"><div class="bar-fill" id="progressFill"></div></div>
+            <span class="bar-num" id="progressNum">22%</span>
+          </div>
+          <div class="switch-row">
+            <span>自动连播</span>
+            <button type="button" class="demo-switch" role="switch" aria-checked="true" id="demoSwitch" aria-label="自动连播"></button>
+          </div>
+        </div>
+        <p class="demo-note">删除行：160ms 高度/透明度收起，焦点移到同一索引的下一项（没有则上一项）；<strong>焦点环动画在删除完成后立即落到下一项</strong>。进度条只动画填充宽度 250ms linear，百分比数字直接跳。开关拇指 160ms 位移 + 轨道颜色过渡。骨架屏仅加载态显示，采用一遍扫光（不循环），视频播放中禁用。</p>
+      </article>
+
+      <article class="demo-card wide" data-variant="top">
+        <div class="demo-head">
+          <h3><span class="tag">新增</span>上屏场景过渡</h3>
+          <span class="spec">180ms crossfade · only non-video</span>
+        </div>
+        <div class="toolbar">
+          <button type="button" class="btn" data-top-scene="preview">首页预览</button>
+          <button type="button" class="btn" data-top-scene="ambient">页面环境</button>
+          <button type="button" class="btn" data-top-scene="gallery">动态画册</button>
+          <button type="button" class="btn" data-top-scene="idle">待机</button>
+        </div>
+        <div class="top-demo-frame" id="topDemoFrame">
+          <div class="top-demo-scene on" data-top-scene="preview">
+            <div><div class="tk">BILI-DUO · PREVIEW</div><div class="tt">40元整机仅重70克的2+16G电脑棒</div><div class="td">聚焦卡片查看封面、简介与 UP 主；180ms 交叉淡化进入当前场景。</div></div>
+            <div class="tf"><span>上屏只读 · 播放后自动切换视频</span><span>PREVIEW</span></div>
+          </div>
+          <div class="top-demo-scene" data-top-scene="ambient">
+            <div><div class="tk">BILI-DUO · AMBIENT</div><div class="tt">搜索</div><div class="td">按 B 直接搜索，上屏只展示结果预览。</div></div>
+            <div class="tf"><span>上屏只读 · 操作在下屏</span><span>Bili-Duo</span></div>
+          </div>
+          <div class="top-demo-scene" data-top-scene="gallery">
+            <div><div class="tk">BILI-DUO · GALLERY</div><div class="tt">动态画册 · 1 / 4</div><div class="td">下屏缩放/切图，上屏同步缩放位置。</div></div>
+            <div class="tf"><span>上屏同步缩放 · 下屏切换图片/缩放</span><span>GALLERY</span></div>
+          </div>
+          <div class="top-demo-scene" data-top-scene="idle">
+            <div><div class="tk">BILI-DUO</div><div class="tt">首页</div><div class="td">待机画面：上屏只负责显示，操作在下屏。</div></div>
+            <div class="tf"><span>上屏只读 · 不响应触摸或手柄</span><span>IDLE</span></div>
+          </div>
+        </div>
+        <p class="demo-note">上屏非视频场景统一使用 180ms 交叉淡化，保留现有 140ms 淡入 / 220ms 淡出与视频首帧切换；<strong>视频一旦开始渲染，不再对视频画面做任何缩放/滑动过渡</strong>，避免黑帧与额外合成成本。</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="spec">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">04 · RULES</div>
+        <h2>落地规范与约束</h2>
+      </div>
+      <div class="sub">所有动画都遵守同一套 token、系统减弱动态效果与双屏/视频播放约束。</div>
+    </div>
+    <div class="spec-grid">
+      <div class="spec-card">
+        <h3>统一基础组件（高杠杆）</h3>
+        <div class="rule"><b>Motion token</b><span>新增统一的时长/曲线常量；<code>reduceMotion</code> 读取系统动画缩放为 0 时，全部时长置 0、跳过位移与缩放。</span></div>
+        <div class="rule"><b>duoClickable</b><span>统一加按下状态：触摸 <code>collectIsPressedAsState</code> + 手柄确认 70–80ms 按下脉冲；<code>graphicsLayer</code> 缩放到 0.97，松开 140ms 回 1；保留并按形状裁剪 ripple。</span></div>
+        <div class="rule"><b>duoFocusRing</b><span>保持现有几何（4dp 空隙 + 1.5dp 环 + 3.5dp 对比边）与失焦立即消失；仅增强进入：120ms 淡入 + 0.965→1.0 轻微放大。不做跨节点滑动/呼吸。</span></div>
+        <div class="rule"><b>内容切换</b><span>新增轻量 <code>DuoContentEnter(key)</code>：key 变化时内容做 160ms 淡入 + 8dp 上移（不改布局、不延迟焦点）。</span></div>
+        <div class="rule"><b>标签指示器</b><span>抽出可复用下划线/胶囊指示器：位置/宽度 180ms 平滑过渡，文字颜色 160ms；不改焦点目标。</span></div>
+      </div>
+
+      <div class="spec-card">
+        <h3>覆盖清单（逐页）</h3>
+        <ul>
+          <li><b>页面/导航</b>：NavHost 统一 rail 180ms fade+8dp、push 200ms 28dp、pop 180ms；移除各路由混杂的 spring 横滑；rail 宽度 180ms（已有）。</li>
+          <li><b>标签/筛选</b>：首页 top tabs、动态类型/UP、搜索类型/排序、下载筛选、消息 tabs、频道 tabs、设置分类、播放设置 tabs、播放/直播右栏 tabs、PGC 筛选、DuoChoice 选中行。</li>
+          <li><b>按钮/卡片/列表行</b>：全部经过 <code>duoClickable</code> 的按钮、卡片、chips、rail 项、设置行、播放/直播控制按钮、单屏 HUD；按下缩放 + ripple；手柄激活脉冲。</li>
+          <li><b>浮层/弹窗</b>：DuoChoice、DuoConfirm、播放设置/清晰度/倍速/音量、直播设置/清晰度/音量、PGC 筛选、UpdateOverlay、下载浮层、发弹幕、评论输入、图片查看器、动态阅读/画册、单屏右侧面板。</li>
+          <li><b>内容/加载</b>：首次加载骨架屏（一遍扫光）+ 内容淡入；分页 footer 动画点；空态/错误切淡入；下载/缓冲进度 250ms 线性；开关拇指 160ms。</li>
+          <li><b>上屏</b>：非视频场景 180ms 交叉淡化；视频画面与单屏 PlayerView 边界不动画。</li>
+        </ul>
+      </div>
+
+      <div class="spec-card">
+        <h3>必须遵守的约束</h3>
+        <ol>
+          <li><b>不改布局几何</b>：动画只用 alpha / transform / color / graphicsLayer；不改变 focus ring 清理间距、7dp 列表余量、滚动位置；避免滚动中动画导致环滞后（PgcIndex 已有教训）。</li>
+          <li><b>焦点优先</b>：动画不能延迟焦点节点挂载；弹窗关闭先同步恢复 opener 焦点，离场层不可聚焦/不可点击；保持现有 80/120ms 焦点防抢逻辑不被动画破坏。</li>
+          <li><b>视频播放中</b>：下屏不做持续循环动画（骨架 shimmer/无限旋转暂停），只允许进度条与弹幕更新；上屏视频画面绝不做尺寸/位移过渡（单 PlayerView 跨分栏/全屏不能重建）。</li>
+          <li><b>性能</b>：120Hz 目标；单次动画 ≤220ms、无弹跳/大阴影/模糊；不在大网格/长列表上做整列表动画；用 <code>graphicsLayer</code>/<code>drawWithContent</code>，避免每帧重组。</li>
+          <li><b>减弱动态效果</b>：显式读取系统动画缩放；<code>= 0</code> 时所有时长 0、无位移/缩放；Coil crossfade、骨架 shimmer、手动 reveal 也要覆盖。</li>
+          <li><b>文档一致</b>：更新 <code>DESIGN_SYSTEM.md §10</code>，把 shimmer 统一为“首次加载一遍扫光，不循环”，并按实际 token 更新实现说明。</li>
+        </ol>
+      </div>
+
+      <div class="spec-card">
+        <h3>实施步骤（设计确认后）</h3>
+        <ol>
+          <li>建立 motion token + reduced-motion：<code>ui/theme/DuoMotion.kt</code>（或等效位置），接入现有 custom 动画。</li>
+          <li>改 <code>duoClickable</code> / <code>duoFocusRing</code>：一键覆盖全应用按钮、卡片、列表行；回归触屏、手柄 A、长按/连点。</li>
+          <li>抽共享标签/内容切换组件并替换 Home/Dynamic/Search/Downloads/Message/Settings/Player/Live/PGC 的 tab/chip 行；同步实现焦点规则更新。</li>
+          <li>统一 NavHost 过渡 & rail 动画；实现页面 push/pop/rail 切换差异。</li>
+          <li>浮层动画：先抽 <code>DuoModalScrim/AnimatedDuoModal</code> 公共包装，逐个迁移（保持焦点与返回键行为）。</li>
+          <li>加载骨架屏/进度/开关/单屏 HUD/上屏场景；最后做 120Hz 真机帧率与焦点回归。</li>
+        </ol>
+      </div>
+    </div>
+    <p class="foot-note">
+      预览文件：<code>docs/ui/mockups/motion-system.html</code>（仅设计评审稿，未改 App 代码）。配套：<a href="focus-system.html">焦点与选中指示器统一设计</a>、<a href="gamepad-hints.html">手柄按键提示设计</a>（键帽 A + 布局 A 已选定）。实际实现时会遵循 <code>docs/ui/DESIGN_SYSTEM.md</code> 并更新其 §10。
+    </p>
+  </section>
+</div>
+
+<script>
+(function () {
+  // Theme toggle
+  document.querySelectorAll('[data-theme]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var v = btn.getAttribute('data-theme');
+      document.body.classList.toggle('light', v === 'light');
+      document.querySelectorAll('[data-theme]').forEach(function (b) {
+        b.setAttribute('aria-pressed', b.getAttribute('data-theme') === v ? 'true' : 'false');
+      });
+    });
+  });
+
+  // Reduced motion toggle
+  document.querySelectorAll('[data-motion]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var v = btn.getAttribute('data-motion');
+      document.body.classList.toggle('reduce-motion', v === 'reduce');
+      document.querySelectorAll('[data-motion]').forEach(function (b) {
+        b.setAttribute('aria-pressed', b.getAttribute('data-motion') === v ? 'true' : 'false');
+      });
+    });
+  });
+
+  // Press pulse feedback (click / keyboard)
+  document.querySelectorAll('[data-pulse]').forEach(function (el) {
+    var timer = null;
+    function pulse() {
+      el.classList.add('is-pressed');
+      clearTimeout(timer);
+      timer = setTimeout(function () { el.classList.remove('is-pressed'); }, 95);
+    }
+    el.addEventListener('click', pulse);
+    el.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') pulse();
+    });
+  });
+
+  // Focus card demo
+  var focusCards = Array.prototype.slice.call(document.querySelectorAll('#focusCards .focus-card'));
+  focusCards.forEach(function (card) {
+    card.addEventListener('click', function () {
+      focusCards.forEach(function (c) { c.classList.remove('focused'); });
+      // Force reflow so the ring animation re-triggers on the new node.
+      void card.offsetWidth;
+      card.classList.add('focused');
+    });
+    card.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        card.click();
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        var i = focusCards.indexOf(card);
+        var next = focusCards[(i + (e.key === 'ArrowRight' ? 1 : focusCards.length - 1)) % focusCards.length];
+        next.focus();
+        next.click();
+      }
+    });
+  });
+
+  // Tabs demo
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('#demoTabs .tab-item'));
+  var underline = document.getElementById('tabUnderline');
+  var tabPanel = document.getElementById('tabPanel');
+  var tabLabels = { '直播': '直播', '推荐': '推荐', '热门': '热门', '排行': '排行', '番剧': '番剧', '影视': '影视' };
+  function moveUnderline(tab) {
+    underline.style.left = tab.offsetLeft + 'px';
+    underline.style.width = tab.offsetWidth + 'px';
+  }
+  function selectTab(tab) {
+    var changed = !tab.classList.contains('active');
+    tabs.forEach(function (t) { t.classList.remove('active'); });
+    tab.classList.add('active');
+    moveUnderline(tab);
+    if (changed) {
+      tabPanel.classList.remove('swap-enter');
+      void tabPanel.offsetWidth;
+      tabPanel.classList.add('swap-enter');
+    }
+  }
+  tabs.forEach(function (tab) { tab.addEventListener('click', function () { selectTab(tab); }); });
+  window.addEventListener('load', function () { var a = document.querySelector('#demoTabs .tab-item.active'); if (a) moveUnderline(a); });
+  window.addEventListener('resize', function () { var a = document.querySelector('#demoTabs .tab-item.active'); if (a) moveUnderline(a); });
+
+  // Chip demos
+  ['demoChips', 'demoSortChips'].forEach(function (id) {
+    var row = document.getElementById(id);
+    if (!row) return;
+    var chips = Array.prototype.slice.call(row.querySelectorAll('.demo-chip'));
+    chips.forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        chips.forEach(function (c) { c.classList.remove('on'); });
+        chip.classList.add('on');
+      });
+    });
+  });
+
+  // Page transitions demo
+  var bottomFrame = document.getElementById('bottomFrame');
+  var pages = {};
+  document.querySelectorAll('.demo-page').forEach(function (p) { pages[p.getAttribute('data-page')] = p; });
+  var topScenes = {};
+  document.querySelectorAll('.top-mini-scene').forEach(function (s) { topScenes[s.getAttribute('data-scene')] = s; });
+  var modeLabel = document.getElementById('modeLabel');
+  var modeDot = document.getElementById('modeDot');
+  var demoRail = document.getElementById('demoRail');
+  var railItems = demoRail ? Array.prototype.slice.call(demoRail.querySelectorAll('.ri')) : [];
+  var lastPage = 'home';
+
+  function showPage(name, anim, immersive, topName, mode) {
+    Object.keys(pages).forEach(function (k) {
+      if (k !== name) pages[k].classList.remove('on', 'page-rail-in', 'page-push-in', 'page-pop-in');
+    });
+    var page = pages[name];
+    if (!page) return;
+    page.classList.remove('page-rail-in', 'page-push-in', 'page-pop-in');
+    void page.offsetWidth;
+    page.classList.add('on');
+    if (anim) page.classList.add(anim);
+    bottomFrame.classList.toggle('immersive', !!immersive);
+    if (topName) {
+      Object.keys(topScenes).forEach(function (k) { topScenes[k].classList.toggle('on', k === topName); });
+    }
+    if (modeLabel) modeLabel.textContent = mode || '浏览';
+    if (modeDot) modeDot.style.background = mode === '播放控制' ? 'var(--pink)' : 'var(--blue)';
+    if (railItems.length) {
+      railItems.forEach(function (r, i) { r.classList.toggle('on', name === 'home' ? i === 0 : name === 'dynamic' ? i === 1 : false); });
+    }
+  }
+  document.querySelectorAll('[data-page-action]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var action = btn.getAttribute('data-page-action');
+      if (action === 'rail') { lastPage = 'dynamic'; showPage('dynamic', 'page-rail-in', false, 'dynamic', '浏览'); }
+      else if (action === 'push') { lastPage = 'channel'; showPage('channel', 'page-push-in', false, 'channel', '浏览'); }
+      else if (action === 'pop') {
+        if (lastPage === 'channel') { lastPage = 'dynamic'; showPage('dynamic', 'page-pop-in', false, 'dynamic', '浏览'); }
+        else { lastPage = 'home'; showPage('home', 'page-pop-in', false, 'home', '浏览'); }
+      } else if (action === 'player') { lastPage = 'player'; showPage('player', 'page-rail-in', true, 'player', '播放控制'); }
+      else { lastPage = 'home'; showPage('home', 'page-rail-in', false, 'home', '浏览'); }
+    });
+  });
+
+  // Overlay demo
+  var overlayDemo = document.getElementById('overlayDemo');
+  document.querySelectorAll('[data-overlay-action]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var action = btn.getAttribute('data-overlay-action');
+      if (action === 'dialog') { overlayDemo.classList.remove('sheet-open'); overlayDemo.classList.add('open'); }
+      else if (action === 'sheet') { overlayDemo.classList.remove('open'); overlayDemo.classList.add('sheet-open'); }
+      else { overlayDemo.classList.remove('open', 'sheet-open'); }
+    });
+  });
+
+  // Content demos
+  var demoList = document.getElementById('demoList');
+  var removed = false;
+  document.querySelectorAll('[data-content-action]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var action = btn.getAttribute('data-content-action');
+      if (action === 'delete') {
+        var row = document.getElementById('secondRow');
+        if (!row || removed) return;
+        removed = true;
+        row.classList.add('removing');
+        setTimeout(function () {
+          var next = row.nextElementSibling || row.previousElementSibling;
+          if (row.parentNode) row.parentNode.removeChild(row);
+          document.querySelectorAll('#demoList .lrow').forEach(function (r) { r.classList.remove('focus'); });
+          if (next) next.classList.add('focus');
+        }, document.body.classList.contains('reduce-motion') ? 0 : 170);
+      } else if (action === 'skeleton') {
+        var sk = document.getElementById('skeletonRow');
+        if (sk) sk.classList.toggle('on');
+      } else if (action === 'progress') {
+        var fill = document.getElementById('progressFill');
+        var num = document.getElementById('progressNum');
+        if (!fill || !num) return;
+        var large = fill.style.width !== '74%';
+        fill.style.width = large ? '74%' : '22%';
+        num.textContent = large ? '74%' : '22%';
+      }
+    });
+  });
+  var demoSwitch = document.getElementById('demoSwitch');
+  if (demoSwitch) {
+    demoSwitch.addEventListener('click', function () {
+      var on = demoSwitch.getAttribute('aria-checked') === 'true';
+      demoSwitch.setAttribute('aria-checked', on ? 'false' : 'true');
+    });
+  }
+
+  // Top scene demo
+  var demoTops = Array.prototype.slice.call(document.querySelectorAll('#topDemoFrame .top-demo-scene'));
+  document.querySelectorAll('[data-top-scene]').forEach(function (btn) {
+    if (btn.tagName !== 'BUTTON') return;
+    btn.addEventListener('click', function () {
+      var target = btn.getAttribute('data-top-scene');
+      demoTops.forEach(function (s) { s.classList.toggle('on', s.getAttribute('data-top-scene') === target); });
+    });
+  });
+})();
+</script>
+</body>
+</html>

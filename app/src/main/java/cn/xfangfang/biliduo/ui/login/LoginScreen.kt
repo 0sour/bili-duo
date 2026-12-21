@@ -61,6 +61,18 @@ import cn.xfangfang.biliduo.ui.top.TopGlyph
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabContent
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabColumn
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableStateMapOf
+import cn.xfangfang.biliduo.ui.duo.DuoSlidingIndicator
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 
 private const val QR_PIXELS = 600
 private const val QR_EXPIRY_MS = 180_000L
@@ -175,12 +187,14 @@ fun LoginScreen(
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val backPress = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .size(40.dp)
                     .duoFocusRing(RoundedCornerShape(8.dp))
+                    .duoPressEffect(backPress)
                     .clip(RoundedCornerShape(8.dp))
-                    .duoClickable(onClick = onBack),
+                    .duoClickable(enabled = true, interactionSource = backPress, onClick = onBack),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -199,25 +213,36 @@ fun LoginScreen(
             )
         }
 
+        val tabRects = remember { mutableStateMapOf<Int, Rect>() }
+        var tabOrigin by remember { mutableStateOf(Offset.Zero) }
+        Box(Modifier.fillMaxWidth().height(36.dp).onGloballyPositioned { tabOrigin = it.positionInRoot() }) {
+        DuoSlidingIndicator(
+            bounds = tabRects[selectedTab],
+            containerOrigin = tabOrigin,
+            color = LoginPink.copy(alpha = 0.14f),
+            modifier = Modifier.align(Alignment.TopStart),
+            height = 30.dp,
+            horizontalInset = 2.dp,
+            shape = RoundedCornerShape(8.dp),
+        )
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(36.dp)
+                .fillMaxSize()
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabLabels.forEachIndexed { index, label ->
                 val selected = selectedTab == index
+                val tabPress = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
                         .height(30.dp)
                         .padding(horizontal = 2.dp)
+                        .onGloballyPositioned { tabRects[index] = it.boundsInRoot() }
                         .duoFocusRing(RoundedCornerShape(8.dp))
+                        .duoPressEffect(tabPress)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            if (selected) LoginPink.copy(alpha = 0.14f) else Color.Transparent
-                        )
-                        .duoClickable { selectedTab = index }
+                        .duoClickable(enabled = true, interactionSource = tabPress) { selectedTab = index }
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -230,6 +255,7 @@ fun LoginScreen(
                 }
             }
         }
+        }
 
         Box(
             modifier = Modifier
@@ -239,6 +265,10 @@ fun LoginScreen(
                 .background(LoginOutline),
         )
 
+        DuoAnimatedTabContent(
+            tabKey = selectedTab,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
         when (selectedTab) {
             0 -> QrLoginContent(
                 state = state,
@@ -251,18 +281,19 @@ fun LoginScreen(
                 },
                 locallyExpired = localExpired,
                 onRefresh = viewModel::retry,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize(),
             )
             1 -> SmsLoginContent(
                 onLoginSuccess = onLoginSuccess,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize(),
                 session = session,
             )
             else -> PasswordLoginContent(
                 onLoginSuccess = onLoginSuccess,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize(),
                 session = session,
             )
+        }
         }
     }
 }
@@ -389,18 +420,23 @@ private fun ExpiredQrBlock(onRefresh: () -> Unit) {
 @Composable
 private fun RefreshButton(onRefresh: () -> Unit) {
     val focusRequester = remember { FocusRequester() }
+    val pressSource = remember { MutableInteractionSource() }
     LaunchedEffect(Unit) {
-        delay(80)
-        runCatching { focusRequester.requestFocus() }
+        cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady(
+            focusRequester,
+            cn.xfangfang.biliduo.ui.duo.DuoFocusController.interactionEpoch(),
+            allowRailLocked = true,
+        )
     }
     Box(
         modifier = Modifier
             .focusRequester(focusRequester)
             .height(32.dp)
             .duoFocusRing(RoundedCornerShape(8.dp))
+            .duoPressEffect(pressSource)
             .clip(RoundedCornerShape(8.dp))
             .border(1.dp, LoginOutline, RoundedCornerShape(8.dp))
-            .duoClickable(onClick = onRefresh)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onRefresh)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -517,13 +553,15 @@ internal fun LoginPrimaryButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val pressSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .height(44.dp)
             .duoFocusRing(RoundedCornerShape(8.dp))
+            .duoPressEffect(pressSource, enabled && !loading)
             .clip(RoundedCornerShape(8.dp))
             .background(if (enabled) LoginPink else LoginPink.copy(alpha = 0.38f))
-            .duoClickable(enabled = enabled && !loading, onClick = onClick),
+            .duoClickable(enabled = enabled && !loading, interactionSource = pressSource, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (loading) {

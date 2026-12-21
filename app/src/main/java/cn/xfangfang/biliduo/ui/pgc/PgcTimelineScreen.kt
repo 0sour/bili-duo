@@ -54,10 +54,15 @@ import cn.xfangfang.biliduo.ui.common.DuoPalette
 import cn.xfangfang.biliduo.ui.duo.duoClickable
 import cn.xfangfang.biliduo.ui.duo.duoFocusRing
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.top.TopAmbientUi
 import cn.xfangfang.biliduo.ui.top.TopGlyph
 import cn.xfangfang.biliduo.util.fixPic
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
 
 @Composable
 fun PgcTimelineScreen(
@@ -103,6 +108,11 @@ fun PgcTimelineScreen(
     }
     val initialFocus = restoreTarget
         ?: focusDayIndex.takeIf { it >= 0 }?.let { it to 0 }
+    val entryEpoch = remember { DuoFocusController.interactionEpoch() }
+    RegisterDuoPrimaryFocus(
+        "pgc_timeline_primary",
+        if (ui.days.isNotEmpty()) firstRowFocus else retryFocus,
+    )
 
     LaunchedEffect(Unit) { viewModel.load() }
     LaunchedEffect(Unit) {
@@ -117,14 +127,13 @@ fun PgcTimelineScreen(
     }
     LaunchedEffect(ui.isLoading, ui.days.size, ui.error) {
         if (ui.isLoading) return@LaunchedEffect
-        delay(80)
         val target = restoreTarget
         if (target != null) {
             // Put the row just below the viewport top so its ring and the day
             // header stay visible, then focus it.
             val rowIndex = pgcTimelineItemIndex(ui.days, target.first) + 1 + target.second
             runCatching { listState.scrollToItem((rowIndex - 1).coerceAtLeast(0)) }
-            runCatching { firstRowFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(firstRowFocus, entryEpoch, maxFrames = 4)
         } else if (focusDayIndex >= 0) {
             val scrollTarget = if (focusDayIndex >= scrollDayIndex) {
                 scrollDayIndex
@@ -134,9 +143,9 @@ fun PgcTimelineScreen(
             runCatching {
                 listState.scrollToItem(pgcTimelineItemIndex(ui.days, scrollTarget))
             }
-            runCatching { firstRowFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(firstRowFocus, entryEpoch, maxFrames = 4)
         } else {
-            runCatching { retryFocus.requestPageFocus() }
+            requestDuoFocusWhenReady(retryFocus, entryEpoch)
         }
     }
     LaunchedEffect(ui.days.size) {
@@ -310,6 +319,7 @@ private fun TimelineEpisodeRow(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val pressSource = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(8.dp)
     val cover = episode.epCover?.takeIf { it.isNotBlank() }
         ?: episode.squareCover?.takeIf { it.isNotBlank() }
@@ -319,7 +329,8 @@ private fun TimelineEpisodeRow(
         modifier = modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.hasFocus }
-            .duoClickable(onClick = onClick)
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             // Keep the ring inside the Lazy viewport (same 7dp rule as search).
             .padding(vertical = 7.dp)
             .height(70.dp)

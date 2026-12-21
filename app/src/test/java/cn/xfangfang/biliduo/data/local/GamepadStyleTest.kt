@@ -2,7 +2,9 @@ package cn.xfangfang.biliduo.data.local
 
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GamepadStyleTest {
@@ -70,21 +72,56 @@ class GamepadStyleTest {
     fun `storage values round trip`() {
         assertEquals(GamepadStyle.XBOX, GamepadStyle.fromStorage("xbox"))
         assertEquals(GamepadStyle.RETRO, GamepadStyle.fromStorage("retro"))
+        assertEquals(GamepadStyle.DS, GamepadStyle.fromStorage("ds"))
         assertNull(GamepadStyle.fromStorage(null))
         assertNull(GamepadStyle.fromStorage("switch"))
     }
 
     @Test
-    fun `screen labels follow the physical face buttons`() {
+    fun `screen labels follow the physical buttons for Xbox and Retro`() {
         // The device's printed face layout is X top / B bottom / Y left / A right.
-        assertEquals("B", GamepadStyle.XBOX.confirmLabel)
-        assertEquals("A", GamepadStyle.XBOX.backLabel)
-        assertEquals("Y", GamepadStyle.XBOX.actionLabel)
-        assertEquals("X", GamepadStyle.XBOX.unboundLabel)
+        // Labels stay physical regardless of the selected Xbox/Retro keycode style.
+        for (style in listOf(GamepadStyle.XBOX, GamepadStyle.RETRO)) {
+            assertEquals("B", style.confirmLabel)
+            assertEquals("A", style.backLabel)
+            assertEquals("Y", style.actionLabel)
+            assertEquals("X", style.unboundLabel)
+            assertEquals(GamepadLabels.FACE_LAYOUT, style.faceLayout)
+        }
+        assertEquals("左 Y · 右 A · 上 X · 下 B", GamepadLabels.FACE_LAYOUT)
+    }
 
-        assertEquals("A", GamepadStyle.RETRO.confirmLabel)
-        assertEquals("B", GamepadStyle.RETRO.backLabel)
-        assertEquals("X", GamepadStyle.RETRO.actionLabel)
-        assertEquals("Y", GamepadStyle.RETRO.unboundLabel)
+    @Test
+    fun `DS style uses Sony symbols and never swaps face keys`() {
+        val ds = GamepadStyle.DS
+        assertEquals("✕", ds.confirmLabel)
+        assertEquals("○", ds.backLabel)
+        assertEquals("□", ds.actionLabel)
+        assertEquals("△", ds.unboundLabel)
+        assertEquals(GamepadLabels.DS_FACE_LAYOUT, ds.faceLayout)
+        for (code in listOf(
+            KeyEvent.KEYCODE_BUTTON_A,
+            KeyEvent.KEYCODE_BUTTON_B,
+            KeyEvent.KEYCODE_BUTTON_X,
+            KeyEvent.KEYCODE_BUTTON_Y,
+        )) {
+            assertEquals(code, ds.normalizeFaceKey(code))
+        }
+    }
+
+    @Test
+    fun `retro swap is limited to the RP Duo built-in controller`() {
+        assertEquals(GamepadDeviceKind.RP_DUO, GamepadDevices.kindForVendor(GamepadDevices.VENDOR_RP_DUO))
+        assertEquals(GamepadDeviceKind.SONY, GamepadDevices.kindForVendor(GamepadDevices.VENDOR_SONY))
+        assertEquals(GamepadDeviceKind.XBOX_EXTERNAL, GamepadDevices.kindForVendor(GamepadDevices.VENDOR_XBOX))
+        // RP Duo built-in and unknown (e.g. adb injection) use the Retro swap.
+        assertTrue(GamepadDevices.shouldApplyRetroSwap(GamepadDevices.VENDOR_RP_DUO, GamepadStyle.RETRO))
+        assertTrue(GamepadDevices.shouldApplyRetroSwap(-1, GamepadStyle.RETRO))
+        // Sony and external Xbox stay on Android's standard mapping.
+        assertFalse(GamepadDevices.shouldApplyRetroSwap(GamepadDevices.VENDOR_SONY, GamepadStyle.RETRO))
+        assertFalse(GamepadDevices.shouldApplyRetroSwap(GamepadDevices.VENDOR_XBOX, GamepadStyle.RETRO))
+        // DS/Xbox styles never swap on any device.
+        assertFalse(GamepadDevices.shouldApplyRetroSwap(GamepadDevices.VENDOR_RP_DUO, GamepadStyle.XBOX))
+        assertFalse(GamepadDevices.shouldApplyRetroSwap(GamepadDevices.VENDOR_RP_DUO, GamepadStyle.DS))
     }
 }

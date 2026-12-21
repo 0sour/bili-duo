@@ -1,7 +1,9 @@
 package cn.xfangfang.biliduo.ui.search
 
-import android.os.SystemClock
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,8 +41,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,9 +53,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import cn.xfangfang.biliduo.ui.theme.DuoTheme
-import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoPageFocusGate
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabContent
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabColumn
 import cn.xfangfang.biliduo.ui.duo.duoTabCycling
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -82,7 +94,16 @@ import cn.xfangfang.biliduo.ui.top.TopPersonUi
 import cn.xfangfang.biliduo.ui.top.TopPreviewUi
 import cn.xfangfang.biliduo.util.fixPic
 import cn.xfangfang.biliduo.util.formatCount
-import kotlinx.coroutines.delay
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableStateMapOf
+import cn.xfangfang.biliduo.ui.duo.DuoSlidingIndicator
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import cn.xfangfang.biliduo.ui.duo.DuoFilterRailSurface
+import cn.xfangfang.biliduo.ui.duo.DuoFilterLeadIcon
 
 private val SearchBg: Color @Composable get() = DuoTheme.colors.bg
 private val SearchFieldBg: Color @Composable get() = DuoTheme.colors.surface3
@@ -110,16 +131,47 @@ fun SearchScreen(
     val searchFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var searchFocused by remember { mutableStateOf(false) }
-    var lastShortcutAt by remember { mutableStateOf(0L) }
-    var chipFocusCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    val onChipFocusChanged: (Boolean) -> Unit = { focused ->
-        chipFocusCount = (chipFocusCount + if (focused) 1 else -1).coerceAtLeast(0)
-    }
+    var chipOwnsFocus by remember { mutableStateOf(false) }
+    var pendingSearchEpoch by remember { mutableLongStateOf(-1L) }
+    var pendingTypeFocus by remember { mutableStateOf(false) }
+    var pendingTypeEpoch by remember { mutableLongStateOf(-1L) }
+    var pendingSortFocus by remember { mutableStateOf(false) }
+    var pendingSortEpoch by remember { mutableLongStateOf(-1L) }
     val editingQuery = state.query.isNotBlank() && state.query.trim() != state.submittedQuery
     val showSuggestions = editingQuery && state.suggestions.isNotEmpty()
+    var lastResultKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val resultFocuses = remember { mutableMapOf<String, FocusRequester>() }
+    fun resultFocus(key: String): FocusRequester = resultFocuses.getOrPut(key) { FocusRequester() }
+    fun resultKeyAt(index: Int): String? = when (state.searchType) {
+        SearchType.VIDEO -> state.results.getOrNull(index)?.let { "v:${it.bvid}" }
+        SearchType.USER -> state.users.getOrNull(index)?.let { "u:${it.mid}" }
+        SearchType.BANGUMI, SearchType.MOVIE -> state.pgc.getOrNull(index)?.let { "p:${it.seasonKey}" }
+        SearchType.ARTICLE -> state.articles.getOrNull(index)?.let { "a:${it.id}" }
+        SearchType.LIVE -> state.liveRooms.getOrNull(index)?.let { "l:${it.roomId}" }
+    }
+    val hasResultItems = when (state.searchType) {
+        SearchType.USER -> state.users.isNotEmpty()
+        SearchType.BANGUMI, SearchType.MOVIE -> state.pgc.isNotEmpty()
+        SearchType.ARTICLE -> state.articles.isNotEmpty()
+        SearchType.LIVE -> state.liveRooms.isNotEmpty()
+        else -> state.results.isNotEmpty()
+    }
+    val primaryTarget = when {
+        state.hasSearched && hasResultItems -> firstResultFocus
+        state.hasSearched && state.error != null && !state.isLoading -> retryFocus
+        else -> backFocus
+    }
+    RegisterDuoPrimaryFocus("search_primary", primaryTarget)
+
+    fun armResultFocus() {
+        chipOwnsFocus = false
+        lastResultKey = null
+        pendingSearchEpoch = DuoFocusController.interactionEpoch()
+    }
 
     val shouldLoadMore by remember {
         derivedStateOf {
@@ -171,63 +223,82 @@ fun SearchScreen(
         }
     }
 
-    var pendingTypeFocus by remember { mutableStateOf(false) }
     LaunchedEffect(
         state.hasSearched,
         state.searchType,
         state.isLoading,
+        state.error,
         state.results.firstOrNull()?.bvid,
         state.users.firstOrNull()?.mid,
         state.pgc.firstOrNull()?.seasonKey,
         state.articles.firstOrNull()?.id,
         state.liveRooms.firstOrNull()?.roomId,
+        searchFocused,
     ) {
-        if (state.isLoading) return@LaunchedEffect
-        delay(120L)
-        if (state.isLoading) return@LaunchedEffect
-        // L1/R1 now leaves the ring on the selected type chip, and direct
-        // chip activation keeps it there. Only pull focus into the results
-        // when the user is not interacting with the chip rows.
-        if (SystemClock.uptimeMillis() - lastShortcutAt < 600L) return@LaunchedEffect
-        if (chipFocusCount > 0) return@LaunchedEffect
-        val hasItems = when (state.searchType) {
-            SearchType.USER -> state.users.isNotEmpty()
-            SearchType.BANGUMI, SearchType.MOVIE -> state.pgc.isNotEmpty()
-            SearchType.ARTICLE -> state.articles.isNotEmpty()
-            SearchType.LIVE -> state.liveRooms.isNotEmpty()
-            else -> state.results.isNotEmpty()
+        if (state.isLoading || searchFocused || chipOwnsFocus) return@LaunchedEffect
+        if (DuoPageFocusGate.railLocked) return@LaunchedEffect
+        val epoch = if (pendingSearchEpoch >= 0L) {
+            pendingSearchEpoch
+        } else {
+            DuoFocusController.interactionEpoch()
         }
-        val target = when {
-            state.hasSearched && hasItems -> firstResultFocus
-            // C: entering the page focuses the back button, not the input.
-            else -> backFocus
+        if (state.hasSearched && hasResultItems) {
+            val savedKey = lastResultKey
+            val savedIndex = if (savedKey != null && !DuoPageFocusGate.railLocked) {
+                when (state.searchType) {
+                    SearchType.VIDEO -> state.results.indexOfFirst { "v:${it.bvid}" == savedKey }
+                    SearchType.USER -> state.users.indexOfFirst { "u:${it.mid}" == savedKey }
+                    SearchType.BANGUMI, SearchType.MOVIE ->
+                        state.pgc.indexOfFirst { "p:${it.seasonKey}" == savedKey }
+                    SearchType.ARTICLE -> state.articles.indexOfFirst { "a:${it.id}" == savedKey }
+                    SearchType.LIVE -> state.liveRooms.indexOfFirst { "l:${it.roomId}" == savedKey }
+                }
+            } else {
+                -1
+            }
+            val target = if (savedIndex > 0) resultFocus(savedKey!!) else firstResultFocus
+            if (savedIndex > 0) runCatching { listState.scrollToItem(savedIndex) }
+            requestDuoFocusWhenReady(target, epoch, maxFrames = 4)
+        } else {
+            val target = when {
+                state.hasSearched && state.error != null -> retryFocus
+                // C: entering the page focuses the back button, not the input.
+                else -> backFocus
+            }
+            requestDuoFocusWhenReady(target, epoch)
         }
-        runCatching { target.requestPageFocus() }
+        pendingSearchEpoch = -1L
     }
 
     val typeFocusers = remember { List(SearchType.values().size) { FocusRequester() } }
     LaunchedEffect(state.searchType, pendingTypeFocus) {
-        if (pendingTypeFocus) {
-            delay(60L)
-            runCatching { typeFocusers[state.searchType.ordinal].requestPageFocus() }
-            pendingTypeFocus = false
+        if (!pendingTypeFocus) return@LaunchedEffect
+        val epoch = if (pendingTypeEpoch >= 0L) {
+            pendingTypeEpoch
+        } else {
+            DuoFocusController.interactionEpoch()
         }
+        requestDuoFocusWhenReady(typeFocusers[state.searchType.ordinal], epoch)
+        pendingTypeFocus = false
+        pendingTypeEpoch = -1L
     }
     val sortFocusers = remember { List(SearchSort.options.size) { FocusRequester() } }
-    var pendingSortFocus by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.sortBy, pendingSortFocus) {
-        if (pendingSortFocus) {
-            delay(80L)
-            runCatching {
-                sortFocusers[SearchSort.options.indexOfFirst { it.value == state.sortBy.value }]
-                    .requestPageFocus()
-            }
-            pendingSortFocus = false
+        if (!pendingSortFocus) return@LaunchedEffect
+        val epoch = if (pendingSortEpoch >= 0L) {
+            pendingSortEpoch
+        } else {
+            DuoFocusController.interactionEpoch()
         }
+        val index = SearchSort.options.indexOfFirst { it.value == state.sortBy.value }
+        requestDuoFocusWhenReady(sortFocusers.getOrNull(index), epoch)
+        pendingSortFocus = false
+        pendingSortEpoch = -1L
     }
 
     val submitSearch: () -> Unit = {
+        armResultFocus()
         viewModel.search()
         focusManager.clearFocus()
         keyboard?.hide()
@@ -239,29 +310,33 @@ fun SearchScreen(
         val typeIndex = types.indexOf(state.searchType)
         Modifier.duoTabCycling(
             onPreviousTab = {
-                viewModel.setSearchType(types[(typeIndex - 1 + types.size) % types.size])
-                lastShortcutAt = SystemClock.uptimeMillis()
+                chipOwnsFocus = true
+                pendingTypeEpoch = DuoFocusController.interactionEpoch()
                 pendingTypeFocus = true
+                viewModel.setSearchType(types[(typeIndex - 1 + types.size) % types.size])
             },
             onNextTab = {
-                viewModel.setSearchType(types[(typeIndex + 1) % types.size])
-                lastShortcutAt = SystemClock.uptimeMillis()
+                chipOwnsFocus = true
+                pendingTypeEpoch = DuoFocusController.interactionEpoch()
                 pendingTypeFocus = true
+                viewModel.setSearchType(types[(typeIndex + 1) % types.size])
             },
             onPreviousSection = if (state.searchType == SearchType.VIDEO) {
                 {
-                    viewModel.prevSort()
-                    lastShortcutAt = SystemClock.uptimeMillis()
+                    chipOwnsFocus = true
+                    pendingSortEpoch = DuoFocusController.interactionEpoch()
                     pendingSortFocus = true
+                    viewModel.prevSort()
                 }
             } else {
                 null
             },
             onNextSection = if (state.searchType == SearchType.VIDEO) {
                 {
-                    viewModel.nextSort()
-                    lastShortcutAt = SystemClock.uptimeMillis()
+                    chipOwnsFocus = true
+                    pendingSortEpoch = DuoFocusController.interactionEpoch()
                     pendingSortFocus = true
+                    viewModel.nextSort()
                 }
             } else {
                 null
@@ -282,7 +357,9 @@ fun SearchScreen(
             onQueryChange = viewModel::onQueryChange,
             onClear = {
                 viewModel.clearResults()
-                runCatching { searchFocus.requestPageFocus() }
+                chipOwnsFocus = true
+                val epoch = DuoFocusController.interactionEpoch()
+                DuoFocusController.requestIfUninterrupted(searchFocus, epoch)
                 Unit
             },
             onSubmit = submitSearch,
@@ -296,6 +373,7 @@ fun SearchScreen(
             SearchSuggestions(
                 suggestions = state.suggestions,
                 onPick = { keyword ->
+                    armResultFocus()
                     focusManager.clearFocus()
                     keyboard?.hide()
                     viewModel.searchSuggestion(keyword)
@@ -306,6 +384,7 @@ fun SearchScreen(
                 history = state.searchHistory,
                 hotSearches = state.hotSearches,
                 onHistoryClick = {
+                    armResultFocus()
                     focusManager.clearFocus()
                     keyboard?.hide()
                     viewModel.searchFromHistory(it)
@@ -313,6 +392,7 @@ fun SearchScreen(
                 onHistoryDelete = viewModel::removeFromHistory,
                 onClearHistory = viewModel::clearHistory,
                 onHotClick = {
+                    armResultFocus()
                     focusManager.clearFocus()
                     keyboard?.hide()
                     viewModel.searchHot(it)
@@ -321,9 +401,11 @@ fun SearchScreen(
         } else {
             SearchTypeRow(
                 selected = state.searchType,
-                onSelect = viewModel::setSearchType,
+                onSelect = { type ->
+                    chipOwnsFocus = true
+                    viewModel.setSearchType(type)
+                },
                 focusRequesters = typeFocusers,
-                onChipFocusChanged = onChipFocusChanged,
             )
             // Keep the sort row mounted while a new sort loads. If it is
             // removed with the result list, the L2/R2 focus request has no
@@ -331,18 +413,18 @@ fun SearchScreen(
             if (state.searchType == SearchType.VIDEO) {
                 SortRow(
                     selected = state.sortBy,
-                    onSelect = viewModel::setSortBy,
+                    onSelect = { option ->
+                        chipOwnsFocus = true
+                        viewModel.setSortBy(option)
+                    },
                     focusRequesters = sortFocusers,
-                    onChipFocusChanged = onChipFocusChanged,
                 )
             }
-            val hasItems = when (state.searchType) {
-                SearchType.USER -> state.users.isNotEmpty()
-                SearchType.BANGUMI, SearchType.MOVIE -> state.pgc.isNotEmpty()
-                SearchType.ARTICLE -> state.articles.isNotEmpty()
-                SearchType.LIVE -> state.liveRooms.isNotEmpty()
-                else -> state.results.isNotEmpty()
-            }
+            val hasItems = hasResultItems
+            DuoAnimatedTabContent(
+                tabKey = state.searchType to state.sortBy,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
             when {
                 state.isLoading && !hasItems -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -355,6 +437,7 @@ fun SearchScreen(
                         text = "加载失败：${state.error}",
                         action = "重试",
                         onAction = submitSearch,
+                        focusRequester = retryFocus,
                     )
                 }
 
@@ -382,12 +465,14 @@ fun SearchScreen(
                             items = state.users,
                             key = { _, item -> item.mid },
                         ) { index, item ->
+                            val itemKey = "u:${item.mid}"
                             SearchUserRow(
                                 item = item,
                                 onClick = { onUserClick(item.mid) },
-                                focusRequester = if (index == 0) firstResultFocus else null,
+                                focusRequester = if (index == 0) firstResultFocus else resultFocus(itemKey),
                                 onFocusChanged = { focused ->
                                     if (focused) {
+                                        lastResultKey = itemKey
                                         onUserFocused(item.toTopPerson())
                                     } else {
                                         onFocusCleared()
@@ -417,14 +502,16 @@ fun SearchScreen(
                             items = state.pgc,
                             key = { _, item -> item.seasonKey },
                         ) { index, item ->
+                            val itemKey = "p:${item.seasonKey}"
                             SearchPgcRow(
                                 item = item,
                                 onClick = {
                                     if (item.seasonKey > 0) onPgcClick(item.seasonKey)
                                 },
-                                focusRequester = if (index == 0) firstResultFocus else null,
+                                focusRequester = if (index == 0) firstResultFocus else resultFocus(itemKey),
                                 onFocusChanged = { focused ->
                                     if (focused) {
+                                        lastResultKey = itemKey
                                         onVideoFocused(item.toTopPreview())
                                     } else {
                                         onFocusCleared()
@@ -454,12 +541,14 @@ fun SearchScreen(
                             items = state.articles,
                             key = { _, item -> item.id },
                         ) { index, item ->
+                            val itemKey = "a:${item.id}"
                             SearchArticleRow(
                                 item = item,
                                 onClick = { onArticleClick(item.id) },
-                                focusRequester = if (index == 0) firstResultFocus else null,
+                                focusRequester = if (index == 0) firstResultFocus else resultFocus(itemKey),
                                 onFocusChanged = { focused ->
                                     if (focused) {
+                                        lastResultKey = itemKey
                                         onVideoFocused(item.toTopPreview())
                                     } else {
                                         onFocusCleared()
@@ -489,12 +578,14 @@ fun SearchScreen(
                             items = state.liveRooms,
                             key = { _, item -> item.roomId },
                         ) { index, item ->
+                            val itemKey = "l:${item.roomId}"
                             SearchLiveRow(
                                 item = item,
                                 onClick = { onLiveClick(item.roomId) },
-                                focusRequester = if (index == 0) firstResultFocus else null,
+                                focusRequester = if (index == 0) firstResultFocus else resultFocus(itemKey),
                                 onFocusChanged = { focused ->
                                     if (focused) {
+                                        lastResultKey = itemKey
                                         onVideoFocused(item.toTopPreview())
                                     } else {
                                         onFocusCleared()
@@ -524,12 +615,14 @@ fun SearchScreen(
                             items = state.results,
                             key = { _, item -> item.bvid },
                         ) { index, item ->
+                            val itemKey = "v:${item.bvid}"
                             SearchResultRow(
                                 item = item,
                                 onClick = { onVideoClick(item.bvid) },
-                                focusRequester = if (index == 0) firstResultFocus else null,
+                                focusRequester = if (index == 0) firstResultFocus else resultFocus(itemKey),
                                 onFocusChanged = { focused ->
                                     if (focused) {
+                                        lastResultKey = itemKey
                                         onVideoFocused(item.toTopPreview())
                                     } else {
                                         onFocusCleared()
@@ -547,6 +640,7 @@ fun SearchScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -874,54 +968,60 @@ private fun SearchTypeRow(
     focusRequesters: List<FocusRequester> = emptyList(),
     onChipFocusChanged: (Boolean) -> Unit = {},
 ) {
-    Row(
-        modifier = Modifier
+    val rects = remember { mutableStateMapOf<Int, Rect>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val types = SearchType.values()
+    val selectedIndex = types.indexOf(selected).coerceAtLeast(0)
+    Box(
+        Modifier
             .fillMaxWidth()
-            .height(40.dp)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(42.dp)
+            .onGloballyPositioned { origin = it.positionInRoot() }
     ) {
-        SearchType.values().forEachIndexed { index, type ->
-            val isSelected = type == selected
-            Box(
-                modifier = Modifier
-                    .height(28.dp)
-                    .then(
-                        if (index < focusRequesters.size) {
-                            Modifier.focusRequester(focusRequesters[index])
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .onFocusChanged { onChipFocusChanged(it.isFocused) }
-                    .duoFocusRing(RoundedCornerShape(14.dp))
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (isSelected) SearchPink.copy(alpha = 0.16f) else SearchFieldBg
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = if (isSelected) SearchPink.copy(alpha = 0.45f) else Color.Transparent,
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                    .duoClickable { onSelect(type) }
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = type.label,
-                    color = if (isSelected) SearchPink else SearchSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            types.forEachIndexed { index, type ->
+                val isSelected = type == selected
+                val pressSource = remember { MutableInteractionSource() }
+                val chipText by animateColorAsState(
+                    targetValue = if (isSelected) SearchPink else SearchSecondary,
+                    animationSpec = tween(DuoMotion.STATE_MS),
+                    label = "searchTypeText",
                 )
+                Box(
+                    modifier = Modifier
+                        .height(34.dp)
+                        .then(if (index < focusRequesters.size) Modifier.focusRequester(focusRequesters[index]) else Modifier)
+                        .onGloballyPositioned { rects[index] = it.boundsInRoot() }
+                        .onFocusChanged { onChipFocusChanged(it.isFocused) }
+                        .duoFocusRing(RoundedCornerShape(6.dp))
+                        .duoPressEffect(pressSource)
+                        .duoClickable(enabled = true, interactionSource = pressSource) { onSelect(type) }
+                        .padding(horizontal = 1.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = type.label,
+                        color = chipText,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.width(18.dp))
             }
-            Spacer(Modifier.width(8.dp))
         }
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = "L1/R1 切类型",
-            color = SearchSecondary.copy(alpha = 0.7f),
-            fontSize = 9.sp,
+        DuoSlidingIndicator(
+            bounds = rects[selectedIndex],
+            containerOrigin = origin,
+            color = SearchPink,
+            modifier = Modifier.align(Alignment.TopStart),
+            height = 2.dp,
+            bottomInset = 0.dp,
         )
     }
 }
@@ -933,59 +1033,73 @@ private fun SortRow(
     focusRequesters: List<FocusRequester> = emptyList(),
     onChipFocusChanged: (Boolean) -> Unit = {},
 ) {
-    Row(
-        modifier = Modifier
+    val rects = remember { mutableStateMapOf<Int, Rect>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val options = SearchSort.options
+    val selectedIndex = options.indexOfFirst { it.value == selected.value }.coerceAtLeast(0)
+    Box(
+        Modifier
             .fillMaxWidth()
-            // 8dp above/below the 32dp tabs keeps the 5.75dp ring inside
-            // the row instead of clipping it on the results below.
-            .height(48.dp)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 12.dp, vertical = 5.dp)
     ) {
-        SearchSort.options.forEachIndexed { index, option ->
-            val isSelected = option.value == selected.value
-            Column(
+        DuoFilterRailSurface(Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier.align(Alignment.CenterStart).width(24.dp).height(34.dp),
+                contentAlignment = Alignment.Center,
+            ) { DuoFilterLeadIcon(sort = true) }
+            Box(
                 modifier = Modifier
-                    .height(32.dp)
-                    .then(
-                        if (index < focusRequesters.size) {
-                            Modifier.focusRequester(focusRequesters[index])
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .onFocusChanged { onChipFocusChanged(it.isFocused) }
-                    .duoFocusRing(RoundedCornerShape(6.dp))
-                    .clip(RoundedCornerShape(6.dp))
-                    .duoClickable { onSelect(option) }
-                    .padding(horizontal = 7.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(start = 24.dp)
+                    .fillMaxSize()
+                    .onGloballyPositioned { origin = it.positionInRoot() }
             ) {
-                Text(
-                    text = option.label,
-                    color = if (isSelected) SearchPink else SearchSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                    maxLines = 1,
+                DuoSlidingIndicator(
+                    bounds = rects[selectedIndex],
+                    containerOrigin = origin,
+                    color = SearchPink.copy(alpha = 0.15f),
+                    modifier = Modifier.align(Alignment.TopStart),
+                    height = 24.dp,
+                    shape = RoundedCornerShape(50),
+                    borderColor = SearchPink.copy(alpha = 0.28f),
+                    borderWidth = 1.dp,
                 )
-                Spacer(Modifier.height(2.dp))
-                Box(
-                    modifier = Modifier
-                        .width(14.dp)
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(if (isSelected) SearchPink else Color.Transparent),
-                )
+                Row(
+                    modifier = Modifier.height(34.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    options.forEachIndexed { index, option ->
+                        val isSelected = option.value == selected.value
+                        val pressSource = remember { MutableInteractionSource() }
+                        val sortText by animateColorAsState(
+                            targetValue = if (isSelected) SearchPink else SearchSecondary,
+                            animationSpec = tween(DuoMotion.STATE_MS),
+                            label = "sortText",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .height(24.dp)
+                                .then(if (index < focusRequesters.size) Modifier.focusRequester(focusRequesters[index]) else Modifier)
+                                .onFocusChanged { onChipFocusChanged(it.isFocused) }
+                                .onGloballyPositioned { rects[index] = it.boundsInRoot() }
+                                .duoFocusRing(RoundedCornerShape(50))
+                                .duoPressEffect(pressSource)
+                                .duoClickable(enabled = true, interactionSource = pressSource) { onSelect(option) }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = option.label,
+                                color = sortText,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
-            Spacer(Modifier.width(2.dp))
         }
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = "L2/R2 排序",
-            color = SearchSecondary.copy(alpha = 0.7f),
-            fontSize = 9.sp,
-        )
     }
 }
 
@@ -1315,7 +1429,7 @@ private fun SearchArticleItem.toTopPreview(): TopPreviewUi = TopPreviewUi(
     playCount = view,
     ownerLabel = "作者",
     eyebrow = "● 搜索 · 专栏",
-    actionHint = "阅读全文 · A",
+    actionHint = "阅读全文",
 )
 
 @Composable
@@ -1436,7 +1550,7 @@ private fun SearchLiveItem.toTopPreview(): TopPreviewUi = TopPreviewUi(
     category = "直播",
     ownerLabel = "主播",
     eyebrow = if (liveStatus == 1) "● 搜索 · 直播中" else "● 搜索 · 未开播",
-    actionHint = "进入直播间 · A",
+    actionHint = "进入直播间",
 )
 
 @Composable
@@ -1593,6 +1707,7 @@ private fun SearchMessage(
     text: String,
     action: String? = null,
     onAction: (() -> Unit)? = null,
+    focusRequester: FocusRequester? = null,
 ) {
     Column(
         modifier = Modifier
@@ -1610,6 +1725,13 @@ private fun SearchMessage(
             Spacer(Modifier.height(12.dp))
             Box(
                 modifier = Modifier
+                    .then(
+                        if (focusRequester != null) {
+                            Modifier.focusRequester(focusRequester)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .duoFocusRing(RoundedCornerShape(8.dp))
                     .clip(RoundedCornerShape(8.dp))
                     .duoClickable(onClick = onAction)
@@ -1657,9 +1779,9 @@ private fun searchAmbient(state: SearchUiState, searchFocused: Boolean): TopAmbi
         searchFocused -> {
             title = "搜索「${state.query}」。"
             subtitle = if (isUser) {
-                "共 $itemCount 位用户；方向键回到结果列表，B 进入 UP 主空间。"
+                "共 $itemCount 位用户；方向键回到结果列表，确认键进入 UP 主空间。"
             } else if (isPgc) {
-                "共 $itemCount 部；方向键回到结果列表，B 进入播放。"
+                "共 $itemCount 部；方向键回到结果列表，确认键进入播放。"
             } else {
                 "共 $itemCount 条结果；方向键回到结果列表，B 直接播放。"
             }

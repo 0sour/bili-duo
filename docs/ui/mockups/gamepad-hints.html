@@ -1,0 +1,1390 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bili-Duo · 手柄按键提示统一设计</title>
+<style>
+  :root {
+    --bg: #0b0b0e;
+    --bg-soft: #101014;
+    --panel: #141418;
+    --panel-2: #1c1c22;
+    --panel-3: #26262e;
+    --panel-4: #32323c;
+    --line: #2e2e38;
+    --line-strong: #42424e;
+    --text: #f5f5f7;
+    --text-2: #a9a9b4;
+    --text-3: #73737f;
+    --pink: #fb7299;
+    --pink-ink: #b02a5b;
+    --on-pink: #1a0710;
+    --blue: #00a1d6;
+    --green: #4cc38a;
+    --amber: #f5a524;
+    --red: #f2555a;
+    --key-bg: rgba(255, 255, 255, .07);
+    --key-border: rgba(255, 255, 255, .30);
+    --key-edge: rgba(255, 255, 255, .05);
+    --key-radius: 50%;
+    --key-wide-radius: 7px;
+    --key-text: var(--text);
+    --bar-bg: #0e0e12;
+    --scrim: rgba(0, 0, 0, .58);
+    --grid-line: rgba(255, 255, 255, .03);
+  }
+  body.light {
+    --bg: #e2e3e8;
+    --bg-soft: #e8e9ee;
+    --panel: #f3f4f7;
+    --panel-2: #eaebf0;
+    --panel-3: #d8dae1;
+    --panel-4: #c8cad3;
+    --line: #cfd0d8;
+    --line-strong: #acaeba;
+    --text: #111115;
+    --text-2: #383842;
+    --text-3: #53535e;
+    --pink: #fb7299;
+    --pink-ink: #b02a5b;
+    --on-pink: #ffffff;
+    --blue: #006e9c;
+    --green: #237a57;
+    --amber: #8a5a00;
+    --red: #c0353b;
+    --key-bg: rgba(17, 17, 21, .05);
+    --key-border: rgba(17, 17, 21, .28);
+    --key-edge: rgba(17, 17, 21, .06);
+    --key-text: var(--text);
+    --bar-bg: #eaebf0;
+    --scrim: rgba(0, 0, 0, .42);
+    --grid-line: rgba(17, 17, 21, .035);
+  }
+  * { box-sizing: border-box; }
+  html, body { overflow-x: hidden; }
+  html { background: var(--bg); }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(900px 420px at 12% -8%, rgba(251, 114, 153, .14), transparent 60%),
+      radial-gradient(800px 420px at 92% 2%, rgba(0, 161, 214, .10), transparent 62%),
+      var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.5;
+  }
+  .wrap { width: min(1360px, calc(100% - 36px)); margin: 0 auto; padding: 26px 0 60px; }
+  .mono { font-variant-numeric: tabular-nums; }
+  h1, h2, h3, p { margin: 0; }
+  h2 { font-size: 21px; letter-spacing: -.01em; }
+  h3 { font-size: 15px; }
+  a { color: var(--pink); }
+  .svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .ico { width: 14px; height: 14px; display: inline-block; vertical-align: -2px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .ico.sm { width: 12px; height: 12px; }
+  .ico.lg { width: 18px; height: 18px; }
+
+  /* Hero */
+  .hero {
+    position: relative;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: linear-gradient(180deg, rgba(28, 28, 34, .86), rgba(20, 20, 24, .94));
+    padding: 24px 26px 20px;
+    overflow: hidden;
+  }
+  body.light .hero { background: linear-gradient(180deg, rgba(243, 244, 247, .96), rgba(234, 235, 240, .96)); }
+  .hero::before {
+    content: "";
+    position: absolute; inset: 0;
+    background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: linear-gradient(180deg, rgba(0, 0, 0, .7), transparent 78%);
+    pointer-events: none;
+  }
+  .hero > * { position: relative; }
+  .eyebrow { font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--pink); font-weight: 700; }
+  hero h1 { display: block; }
+  .hero h1 { margin-top: 7px; font-size: clamp(24px, 3.4vw, 34px); line-height: 1.15; letter-spacing: -.02em; }
+  .hero .lede { margin-top: 10px; max-width: 820px; color: var(--text-2); font-size: 13px; line-height: 1.7; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, .03); color: var(--text-2); font-size: 11px; white-space: nowrap; }
+  body.light .pill { background: rgba(17, 17, 21, .03); }
+  .pill.warn { color: var(--amber); border-color: rgba(245, 165, 36, .34); background: rgba(245, 165, 36, .08); }
+  .pill.pink { color: var(--pink); border-color: rgba(251, 114, 153, .32); background: rgba(251, 114, 153, .09); }
+  .controls { display: flex; flex-wrap: wrap; gap: 18px 26px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); align-items: flex-end; }
+  .control-group { display: flex; flex-direction: column; gap: 6px; }
+  .control-label { font-size: 10px; letter-spacing: .08em; color: var(--text-3); text-transform: uppercase; }
+  .seg { display: inline-flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 2px; }
+  body.light .seg { background: var(--panel-2); }
+  .seg button {
+    appearance: none; border: 0; background: transparent; color: var(--text-2);
+    font: inherit; font-size: 12px; font-weight: 600; padding: 5px 11px; border-radius: 6px; cursor: pointer;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-pressed="true"] { background: var(--panel-4); color: var(--text); }
+  .seg button:focus-visible { outline: 2px solid var(--pink); outline-offset: 1px; }
+  .control-note { font-size: 11px; color: var(--text-3); align-self: center; max-width: 360px; }
+
+  /* Sections */
+  section { margin-top: 30px; }
+  .sec-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+  .sec-head .kicker { font-size: 10px; letter-spacing: .14em; color: var(--pink); font-weight: 700; text-transform: uppercase; }
+  .sec-head .sub { color: var(--text-3); font-size: 12px; max-width: 560px; text-align: right; }
+  .panel {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--panel);
+    padding: 16px;
+  }
+  body.light .panel { background: var(--panel); }
+
+  /* Keycaps */
+  .key {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 20px; height: 20px; padding: 0 2px;
+    border-radius: var(--key-radius);
+    background: var(--key-bg);
+    border: 1.25px solid var(--key-border);
+    color: var(--key-text);
+    font-size: 11px; font-weight: 700; line-height: 1;
+    flex: 0 0 auto;
+    box-shadow: inset 0 0 0 .5px var(--key-edge);
+    letter-spacing: 0;
+  }
+  .key.wide { min-width: 25px; padding: 0 6px; border-radius: var(--key-wide-radius); font-size: 9.5px; font-weight: 700; letter-spacing: .02em; }
+  .key .ps { width: 10.5px; height: 10.5px; display: block; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .keys-ring { --key-bg: rgba(255, 255, 255, .07); --key-border: rgba(255, 255, 255, .30); --key-radius: 50%; --key-wide-radius: 7px; --key-edge: rgba(255, 255, 255, .05); }
+  body.light .keys-ring { --key-bg: rgba(17, 17, 21, .05); --key-border: rgba(17, 17, 21, .30); --key-wide-radius: 7px; --key-edge: rgba(17, 17, 21, .04); }
+  .keys-solid { --key-bg: #2b2b34; --key-border: rgba(255, 255, 255, .10); --key-radius: 6px; --key-wide-radius: 6px; --key-edge: rgba(0, 0, 0, .35); }
+  body.light .keys-solid { --key-bg: #d3d5de; --key-border: rgba(17, 17, 21, .12); }
+  .keys-pill { --key-bg: transparent; --key-border: var(--line-strong); --key-radius: 999px; --key-wide-radius: 999px; --key-edge: transparent; }
+  .hint-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; }
+  .hint-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 11px; color: var(--text-2); font-weight: 500; }
+  .hint-item .hint-label { color: var(--text-2); }
+  .hint-sep { width: 1px; height: 10px; background: var(--line-strong); opacity: .7; flex: 0 0 auto; }
+  .hint-group { display: inline-flex; align-items: center; gap: 5px; }
+  .keys-demo { display: flex; flex-wrap: wrap; gap: 18px 26px; align-items: center; }
+  .keys-demo .sample { display: flex; flex-direction: column; gap: 8px; }
+  .sample-title { font-size: 10px; color: var(--text-3); letter-spacing: .06em; text-transform: uppercase; }
+  .option-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .option-card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .option-card.recommended { border-color: rgba(251, 114, 153, .5); box-shadow: 0 0 0 1px rgba(251, 114, 153, .12) inset; }
+  .option-card .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 10px; font-weight: 600; color: var(--pink); background: rgba(251, 114, 153, .10); align-self: flex-start; }
+  .option-card h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .option-card p { color: var(--text-2); font-size: 12px; line-height: 1.65; }
+  .option-card .key-stage { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 10px; padding: 14px 12px; display: flex; flex-direction: column; gap: 10px; }
+  body.light .option-card .key-stage { background: var(--bg-soft); }
+  .option-card .key-note { font-size: 11px; color: var(--text-3); }
+  .option-card .key { min-width: 22px; height: 22px; font-size: 12px; }
+  .option-card .key.wide { min-width: 28px; font-size: 10px; }
+  .option-card .key .ps { width: 11.5px; height: 11.5px; }
+
+  /* Audit */
+  .stat-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .stat { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 13px 14px; }
+  .stat b { display: block; font-size: 21px; letter-spacing: -.02em; line-height: 1.2; }
+  .stat span { display: block; margin-top: 4px; font-size: 11px; color: var(--text-3); line-height: 1.45; }
+  .audit-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 26px; }
+  .audit-row { display: grid; grid-template-columns: 128px 1fr; gap: 10px; padding: 10px 2px; border-top: 1px solid var(--line); font-size: 12px; }
+  .audit-row:first-child, .audit-row:nth-child(2) { border-top: 0; }
+  .audit-row .where { color: var(--text); font-weight: 600; }
+  .audit-row .where small { display: block; color: var(--text-3); font-weight: 400; font-size: 10px; margin-top: 2px; }
+  .audit-row .issue { color: var(--text-2); line-height: 1.6; }
+  .audit-row .issue em { font-style: normal; color: var(--amber); }
+  .audit-note { margin-top: 12px; color: var(--text-3); font-size: 11px; line-height: 1.7; }
+
+  /* Layout options */
+  .layout-grid { display: grid; grid-template-columns: minmax(0, 640px) minmax(0, 640px); gap: 18px; justify-content: center; }
+  .layout-card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  .layout-card.recommended { border-color: rgba(251, 114, 153, .5); }
+  .layout-card h3 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .layout-card .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 10px; font-weight: 600; color: var(--pink); background: rgba(251, 114, 153, .10); }
+  .layout-card .desc { color: var(--text-2); font-size: 12px; line-height: 1.65; }
+  .layout-card ul { margin: 0; padding-left: 17px; color: var(--text-2); font-size: 11.5px; line-height: 1.7; }
+  .layout-card li::marker { color: var(--pink); }
+
+  /* Device frames */
+  .screen {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    background: var(--bg);
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, .35);
+  }
+  body.light .screen { box-shadow: 0 12px 30px rgba(40, 40, 55, .12); }
+  .screen .screen-body { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
+  .duo-bottom {
+    flex: 0 0 30px; height: 30px;
+    background: var(--bar-bg);
+    border-top: 1px solid var(--line);
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 10px;
+    font-size: 10px;
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .duo-bottom .mode { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  .duo-bottom .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--pink); flex: 0 0 auto; }
+  .duo-bottom .mode-label { font-size: 10px; color: var(--text); font-weight: 600; }
+  .duo-bottom .bar-page { flex: 1 1 auto; min-width: 0; overflow: hidden; display: flex; align-items: center; gap: 9px; color: var(--text-2); }
+  .duo-bottom .bar-page .hint-item { font-size: 10px; gap: 4px; }
+  .duo-bottom .bar-page .key { min-width: 16px; height: 16px; font-size: 9px; border-width: 1px; }
+  .duo-bottom .bar-page .key.wide { min-width: 21px; padding: 0 4px; font-size: 8px; }
+  .duo-bottom .bar-page .key .ps { width: 8.5px; height: 8.5px; stroke-width: 1.8; }
+  .duo-bottom .bar-right { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 9px; margin-left: auto; }
+  .duo-bottom .bar-right .hint-item { font-size: 10px; gap: 4px; color: var(--text-2); }
+  .duo-bottom .bar-right .key { min-width: 16px; height: 16px; font-size: 9px; border-width: 1px; }
+  .duo-bottom .bar-right .key .ps { width: 8.5px; height: 8.5px; stroke-width: 1.8; }
+  .duo-bottom .sep { width: 1px; height: 9px; background: var(--line-strong); opacity: .65; flex: 0 0 auto; }
+  .duo-bottom .ellipsis { overflow: hidden; text-overflow: ellipsis; }
+
+  /* Player console mock */
+  .pc { display: flex; width: 100%; height: 100%; font-size: 10px; }
+  .pc-left { width: 272px; flex: 0 0 272px; border-right: 1px solid var(--line); padding: 11px 12px 10px; display: flex; flex-direction: column; gap: 7px; min-height: 0; }
+  .pc-right { flex: 1; min-width: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden; }
+  .pc-title { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; line-height: 1.25; font-weight: 650; color: var(--text); }
+  .pc-title .ico { flex: 0 0 auto; margin-top: 2px; width: 12px; height: 12px; }
+  .pc-meta { font-size: 8.5px; color: var(--text-3); }
+  .pc-times { display: flex; justify-content: space-between; font-size: 8px; color: var(--text-3); margin-top: 2px; }
+  .pc-progress { height: 3px; border-radius: 2px; background: var(--panel-3); position: relative; overflow: hidden; }
+  .pc-progress i { position: absolute; left: 0; top: 0; bottom: 0; width: 23%; background: var(--pink); border-radius: 2px; }
+  .pc-progress::after { content: ""; position: absolute; left: calc(23% - 3px); top: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--pink); }
+  .pc-transport { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 2px 0; }
+  .pc-round { width: 28px; height: 28px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; color: var(--text-2); }
+  .pc-round.big { width: 36px; height: 36px; background: var(--pink); border-color: transparent; color: var(--on-pink); }
+  body.light .pc-round.big { color: #fff; }
+  .pc-input { height: 24px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); display: flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--text-3); font-size: 9px; }
+  .pc-input .ico { width: 10px; height: 10px; color: var(--pink); }
+  .pc-chips { display: flex; gap: 5px; flex-wrap: nowrap; }
+  .chip { display: inline-flex; align-items: center; gap: 3px; height: 19px; padding: 0 7px; border-radius: 5px; background: var(--panel-2); border: 1px solid var(--line); color: var(--text-2); font-size: 8.5px; white-space: nowrap; }
+  .chip.on { border-color: rgba(251, 114, 153, .45); color: var(--pink); background: rgba(251, 114, 153, .08); }
+  .pc-section { display: flex; align-items: center; justify-content: space-between; margin-top: 3px; font-size: 8.5px; color: var(--text-3); }
+  .pc-next { display: flex; gap: 7px; align-items: center; }
+  .cover { border-radius: 5px; background: linear-gradient(135deg, #2a2a36, #1c1c24); border: 1px solid var(--line); position: relative; overflow: hidden; flex: 0 0 auto; }
+  .cover::after { content: ""; position: absolute; inset: 0; background: radial-gradient(60% 70% at 30% 20%, rgba(251, 114, 153, .28), transparent 70%), linear-gradient(135deg, rgba(0, 161, 214, .12), transparent 60%); }
+  .pc-next .cover { width: 76px; height: 43px; }
+  .pc-next-title { font-size: 9px; color: var(--text); line-height: 1.35; }
+  .pc-next-meta { font-size: 8px; color: var(--text-3); margin-top: 2px; }
+  .pc-tabs { display: flex; gap: 14px; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 6px; font-size: 11px; color: var(--text-3); }
+  .pc-tabs b { color: var(--pink); font-weight: 650; position: relative; }
+  .pc-tabs b::after { content: ""; position: absolute; left: 0; right: 0; bottom: -7px; height: 2px; background: var(--pink); border-radius: 1px; }
+  .intro { display: flex; gap: 9px; }
+  .intro .cover { width: 112px; height: 64px; }
+  .intro-title { font-size: 11px; font-weight: 600; color: var(--text); line-height: 1.35; }
+  .intro-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 8px; color: var(--text-3); margin-top: 5px; }
+  .owner-row { display: flex; align-items: center; gap: 7px; margin-top: 2px; }
+  .avatar { width: 20px; height: 20px; border-radius: 50%; background: var(--panel-3); border: 1px solid var(--line); flex: 0 0 auto; }
+  .owner-name { font-size: 9px; color: var(--text); font-weight: 600; }
+  .owner-sub { font-size: 7.5px; color: var(--text-3); }
+  .pill-btn { height: 19px; padding: 0 8px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); font-size: 8.5px; }
+  .pill-btn .ico { width: 9px; height: 9px; }
+  .pill-btn.pink { background: rgba(251, 114, 153, .1); border-color: rgba(251, 114, 153, .36); color: var(--pink); }
+  .action-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .desc { font-size: 9px; color: var(--text-2); line-height: 1.55; }
+  .desc b { display: block; color: var(--text); font-size: 10px; margin-bottom: 2px; }
+  .pc-foot-hints { margin-top: auto; padding-top: 4px; display: flex; flex-direction: column; gap: 4px; color: var(--text-3); font-size: 9px; line-height: 1.4; }
+  .pc-foot-hints .hint-item { font-size: 9px; gap: 3px; color: var(--text-3); }
+  .pc-foot-hints .key { min-width: 15px; height: 15px; font-size: 8.5px; border-width: 1px; }
+  .pc-foot-hints .key.wide { min-width: 20px; font-size: 7.5px; padding: 0 4px; }
+  .pc-foot-hints .key .ps { width: 8px; height: 8px; }
+  .pc-foot-hints .hint-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+
+  /* Overlay mock */
+  .overlay-stage { position: relative; }
+  .overlay-scrim { position: absolute; inset: 0; background: var(--scrim); z-index: 2; }
+  .overlay-card { position: absolute; z-index: 3; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 310px; max-width: calc(100% - 26px); border-radius: 13px; background: var(--panel-2); border: 1px solid var(--line-strong); padding: 12px; display: flex; flex-direction: column; gap: 9px; }
+  .overlay-card .oc-title { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 650; }
+  .oc-tabs { display: flex; gap: 5px; }
+  .oc-tab { height: 23px; padding: 0 9px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); display: inline-flex; align-items: center; font-size: 9px; color: var(--text-2); }
+  .oc-tab.on { color: var(--pink); border-color: rgba(251, 114, 153, .45); background: rgba(251, 114, 153, .09); }
+  .oc-row { display: flex; align-items: center; justify-content: space-between; height: 26px; padding: 0 9px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); font-size: 10px; color: var(--text-2); }
+  .oc-row b { color: var(--text); font-weight: 550; }
+  .oc-row .val { color: var(--pink); }
+  .oc-row.focus { border-color: #fff; box-shadow: 0 0 0 1px #000; }
+  body.light .oc-row.focus { border-color: #1b1b20; box-shadow: 0 0 0 1px #fff; }
+
+  /* Live console mock */
+  .live-left { width: 272px; flex: 0 0 272px; border-right: 1px solid var(--line); padding: 11px 12px 10px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  .live-cover { height: 104px; border-radius: 8px; background: linear-gradient(135deg, #232833, #1a1c24); border: 1px solid var(--line); position: relative; overflow: hidden; }
+  .live-cover::after { content: ""; position: absolute; inset: 0; background: radial-gradient(55% 80% at 20% 10%, rgba(0, 161, 214, .26), transparent 70%), radial-gradient(60% 70% at 90% 90%, rgba(251, 114, 153, .2), transparent 70%); }
+  .live-title { font-size: 12px; font-weight: 650; line-height: 1.3; }
+  .live-anchor { display: flex; align-items: center; gap: 7px; }
+  .live-round-row { display: flex; gap: 10px; align-items: center; }
+  .live-right { flex: 1; min-width: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .chat-line { display: flex; gap: 6px; font-size: 9px; line-height: 1.45; color: var(--text-2); }
+  .chat-line b { color: var(--text-3); font-weight: 500; flex: 0 0 auto; }
+  .chat-badge { display: inline-block; font-size: 7px; color: var(--pink); border: 1px solid rgba(251, 114, 153, .3); border-radius: 3px; padding: 0 3px; margin-right: 3px; vertical-align: 1px; }
+  .chat-input { margin-top: auto; height: 24px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); display: flex; align-items: center; padding: 0 8px; font-size: 9px; color: var(--text-3); }
+
+  /* Dynamic reader mock */
+  .reader { flex: 1; display: flex; flex-direction: column; padding: 12px 14px; gap: 8px; min-height: 0; }
+  .reader-head { display: flex; align-items: center; gap: 8px; }
+  .reader-head .ico { width: 14px; height: 14px; color: var(--text); }
+  .reader-title { font-size: 13px; font-weight: 650; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .reader-tab { height: 24px; padding: 0 9px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); font-size: 9.5px; color: var(--text-2); display: inline-flex; align-items: center; }
+  .reader-tab.on { color: var(--pink); border-color: rgba(251, 114, 153, .45); background: rgba(251, 114, 153, .09); }
+  .reader-body { font-size: 11px; line-height: 1.75; color: var(--text); }
+  .reader-sub { color: var(--text-2); font-size: 10px; line-height: 1.65; }
+  .reader-img-head { display: flex; align-items: center; gap: 8px; font-size: 10px; color: var(--text-2); }
+  .reader-img-head .grow { flex: 1; }
+  .inline-key-hint { display: inline-flex; align-items: center; gap: 4px; color: var(--pink); font-size: 10px; font-weight: 600; }
+  .inline-key-hint .key { min-width: 15px; height: 15px; font-size: 8.5px; border-width: 1px; }
+  .inline-key-hint .key .ps { width: 8px; height: 8px; }
+  .img-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .img-tile { height: 84px; border-radius: 7px; background: linear-gradient(135deg, #262832, #1b1c24); border: 1px solid var(--line); position: relative; overflow: hidden; }
+  .img-tile::after { content: ""; position: absolute; inset: 0; background: radial-gradient(60% 70% at 30% 25%, rgba(0, 161, 214, .22), transparent 70%), radial-gradient(50% 60% at 80% 80%, rgba(251, 114, 153, .18), transparent 70%); }
+
+  /* Settings mock */
+  .settings { display: flex; flex: 1; min-height: 0; }
+  .set-rail { width: 64px; flex: 0 0 64px; border-right: 1px solid var(--line); padding: 10px 8px; display: flex; flex-direction: column; gap: 7px; align-items: center; }
+  .set-rail .dotlogo { width: 30px; height: 30px; border-radius: 9px; background: var(--panel-2); border: 1px solid var(--line); display: grid; place-items: center; color: var(--pink); margin-bottom: 4px; }
+  .rail-item { width: 40px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--text-3); }
+  .rail-item.on { background: rgba(251, 114, 153, .10); color: var(--pink); box-shadow: inset 0 0 0 1px rgba(251, 114, 153, .35); }
+  .set-cats { width: 118px; flex: 0 0 118px; border-right: 1px solid var(--line); padding: 10px 8px; display: flex; flex-direction: column; gap: 4px; }
+  .set-cat { height: 27px; border-radius: 6px; display: flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--text-2); font-size: 10px; }
+  .set-cat .ico { width: 11px; height: 11px; }
+  .set-cat.on { background: rgba(251, 114, 153, .10); color: var(--pink); }
+  .set-main { flex: 1; padding: 10px 11px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .set-main .st { font-size: 9px; color: var(--text-3); margin-top: 1px; }
+  .set-row { height: 30px; border-radius: 7px; background: var(--panel); border: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; padding: 0 9px; font-size: 10px; color: var(--text-2); }
+  .set-row b { color: var(--text); font-weight: 550; }
+  .set-row .val { color: var(--pink); font-size: 9.5px; }
+  .set-row.focus { border-color: #fff; box-shadow: 0 0 0 1px #000; }
+  body.light .set-row.focus { border-color: #1b1b20; box-shadow: 0 0 0 1px #fff; }
+  .set-note { font-size: 8.5px; color: var(--text-3); line-height: 1.5; }
+  .set-key-row { display: flex; align-items: center; justify-content: space-between; height: 26px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); padding: 0 8px; font-size: 9px; color: var(--text-2); }
+  .set-key-row .left { display: inline-flex; align-items: center; gap: 6px; }
+  .set-key-row .key { min-width: 17px; height: 17px; font-size: 9px; border-width: 1px; }
+  .set-key-row .key .ps { width: 8.5px; height: 8.5px; }
+
+  /* Home mock */
+  .home { flex: 1; display: flex; min-height: 0; }
+  .home-rail { width: 54px; flex: 0 0 54px; border-right: 1px solid var(--line); padding: 10px 7px; display: flex; flex-direction: column; gap: 9px; align-items: center; }
+  .home-rail .rail-item { width: 36px; height: 30px; }
+  .home-main { flex: 1; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .home-tabs { display: flex; gap: 14px; font-size: 11px; color: var(--text-3); align-items: center; }
+  .home-tabs b { color: var(--pink); font-weight: 650; position: relative; }
+  .home-tabs b::after { content: ""; position: absolute; left: 0; right: 0; bottom: -5px; height: 2px; background: var(--pink); border-radius: 1px; }
+  .home-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .home-card { border-radius: 8px; border: 1px solid var(--line); background: var(--panel); overflow: hidden; }
+  .home-card.focus { border-color: #fff; box-shadow: 0 0 0 1px #000; }
+  body.light .home-card.focus { border-color: #1b1b20; box-shadow: 0 0 0 1px #fff; }
+  .home-card .thumb { height: 72px; background: linear-gradient(135deg, #262832, #1b1c24); position: relative; }
+  .home-card .thumb::after { content: ""; position: absolute; inset: 0; background: radial-gradient(60% 70% at 25% 20%, rgba(251, 114, 153, .2), transparent 70%), radial-gradient(60% 70% at 85% 85%, rgba(0, 161, 214, .16), transparent 70%); }
+  .home-card .meta { padding: 5px 6px 6px; font-size: 8.5px; color: var(--text); line-height: 1.35; }
+  .home-card .sub { font-size: 7.5px; color: var(--text-3); margin-top: 2px; }
+
+  /* Top screen */
+  .top-screen, .top-mini { --text: #f5f5f7; --text-2: #a9a9b4; --text-3: #73737f; --line: #2e2e38; --key-bg: rgba(255, 255, 255, .08); --key-border: rgba(255, 255, 255, .42); --key-text: #fff; --pink: #fb7299; }
+  .top-chip .hint-item { color: #f5f5f7; font-size: 9px; gap: 5px; }
+  .top-chip .sep { width: 1px; height: 9px; background: rgba(255, 255, 255, .22); }
+  .top-screen { width: 100%; max-width: 832px; margin: 0 auto; aspect-ratio: 16 / 9; border: 1px solid var(--line-strong); border-radius: 12px; overflow: hidden; position: relative; background: #08080a; color: #f5f5f7; box-shadow: 0 14px 34px rgba(0, 0, 0, .35); }
+  .top-screen .backdrop { position: absolute; inset: 0; background: radial-gradient(55% 80% at 18% 10%, rgba(251, 114, 153, .2), transparent 70%), radial-gradient(55% 70% at 88% 82%, rgba(0, 161, 214, .16), transparent 70%), linear-gradient(135deg, #14141a, #0b0b0e); }
+  .top-inner { position: relative; z-index: 1; height: 100%; padding: 20px 22px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .top-head { display: flex; align-items: center; justify-content: space-between; font-size: 8px; letter-spacing: .12em; color: #8f8f9c; }
+  .top-head b { color: #f5f5f7; font-weight: 650; letter-spacing: .02em; font-size: 11px; }
+  .top-cols { display: flex; gap: 26px; flex: 1; min-height: 0; align-items: center; }
+  .top-left { flex: 1.1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .top-eyebrow { font-size: 8px; letter-spacing: .1em; color: #fb7299; font-weight: 650; }
+  .top-title { font-size: 22px; line-height: 1.18; font-weight: 700; letter-spacing: -.01em; }
+  .top-sub { font-size: 9px; line-height: 1.6; color: #a9a9b4; max-width: 270px; }
+  .top-chip { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 5px 8px; border-radius: 7px; background: rgba(245, 245, 247, .07); border: 1px solid rgba(245, 245, 247, .14); font-size: 9px; color: #f5f5f7; }
+  .top-chip .key { min-width: 17px; height: 17px; font-size: 9px; border: 1px solid rgba(255, 255, 255, .42); background: rgba(255, 255, 255, .08); color: #fff; }
+  .top-chip .key .ps { width: 8.5px; height: 8.5px; }
+  .top-right { width: 296px; flex: 0 0 296px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .13); background: rgba(20, 20, 24, .72); padding: 11px; display: flex; flex-direction: column; gap: 7px; }
+  .top-cover { height: 96px; border-radius: 8px; background: linear-gradient(135deg, #262832, #17181f); border: 1px solid rgba(255, 255, 255, .1); position: relative; overflow: hidden; }
+  .top-cover::after { content: ""; position: absolute; inset: 0; background: radial-gradient(55% 80% at 25% 20%, rgba(251, 114, 153, .26), transparent 70%), radial-gradient(55% 80% at 85% 85%, rgba(0, 161, 214, .2), transparent 70%); }
+  .top-ptitle { font-size: 11px; font-weight: 650; line-height: 1.35; }
+  .top-pmeta { font-size: 8px; color: #8f8f9c; line-height: 1.5; }
+  .top-footer { display: flex; align-items: center; gap: 9px; font-size: 7.5px; color: #7c7c88; }
+  .top-footer .rule { width: 20px; height: 1px; background: rgba(255, 255, 255, .16); }
+  .top-footer .grow { flex: 1; }
+  .top-mini-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px auto 0; max-width: 832px; }
+  .top-mini { border: 1px solid var(--line); border-radius: 12px; background: #08080a; color: #f5f5f7; padding: 12px 14px; display: flex; flex-direction: column; gap: 7px; min-height: 108px; justify-content: center; }
+  .top-mini .mini-k { font-size: 7.5px; letter-spacing: .1em; color: #7c7c88; text-transform: uppercase; }
+  .top-mini .mini-t { font-size: 16px; font-weight: 700; line-height: 1.2; }
+  .top-mini .mini-d { font-size: 9px; color: #a9a9b4; line-height: 1.5; }
+  .top-mini .top-chip { margin-top: 2px; }
+
+  /* Style comparison */
+  .style-compare { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .style-col { border: 1px solid var(--line); border-radius: 12px; background: var(--bg-soft); padding: 13px; display: flex; flex-direction: column; gap: 9px; }
+  .style-col h3 { font-size: 13px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .style-desc { font-size: 11px; color: var(--text-2); line-height: 1.65; }
+  .style-pos { display: flex; flex-wrap: wrap; gap: 6px; font-size: 10px; color: var(--text-3); }
+  .style-pos span { padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); }
+  .style-tag { font-size: 9px; color: var(--pink); border: 1px solid rgba(251, 114, 153, .35); border-radius: 999px; padding: 1px 6px; font-weight: 600; }
+  @media (max-width: 900px) { .style-compare { grid-template-columns: 1fr; } .top-mini-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 1120px) { .style-compare { grid-template-columns: 1fr; } }
+
+  .screen-scroll { max-width: 100%; overflow-x: auto; }
+  .option-card, .layout-card, .scene-card, .spec-card, .panel, .hero { min-width: 0; }
+  @media (max-width: 720px) {
+    .layout-grid, .scene-grid, .option-grid, .spec-grid, .style-compare { min-width: 0; }
+    .style-compare { grid-template-columns: 1fr; }
+  }
+
+  /* Scenes grid */
+  .scene-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .scene-card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .scene-card.wide { grid-column: 1 / -1; }
+  .scene-card .scene-title { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .scene-card .scene-title h3 { font-size: 13px; }
+  .scene-card .scene-title span { font-size: 10px; color: var(--text-3); }
+  .scene-note { font-size: 11px; color: var(--text-3); line-height: 1.6; }
+
+  /* Spec / rules */
+  .spec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .spec-card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 16px; }
+  .spec-card h3 { margin-bottom: 10px; }
+  .spec-card ol, .spec-card ul { margin: 0; padding-left: 18px; color: var(--text-2); font-size: 12px; line-height: 1.75; }
+  .spec-card li::marker { color: var(--pink); }
+  .rule { display: flex; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-2); line-height: 1.6; }
+  .rule:first-of-type { border-top: 0; }
+  .rule b { color: var(--text); font-weight: 600; flex: 0 0 102px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  th, td { text-align: left; padding: 7px 8px; border-top: 1px solid var(--line); vertical-align: top; }
+  thead th { border-top: 0; color: var(--text-3); font-weight: 600; font-size: 10px; letter-spacing: .05em; text-transform: uppercase; }
+  tbody td { color: var(--text-2); }
+  tbody td:first-child { color: var(--text); font-weight: 600; }
+  .tok { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 11px; height: 11px; border-radius: 3px; display: inline-block; border: 1px solid rgba(255, 255, 255, .2); }
+  .foot-note { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--text-3); font-size: 11px; line-height: 1.7; }
+  .light-sample { border: 1px solid #cfd0d8; background: #e2e3e8; color: #111115; border-radius: 12px; padding: 12px; display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; }
+  .light-sample .hint-item { color: #383842; }
+  .light-sample .key { --key-bg: rgba(17, 17, 21, .05); --key-border: rgba(17, 17, 21, .30); --key-text: #111115; }
+  .light-sample .key.wide { border-radius: 7px; }
+
+  @media (max-width: 1120px) {
+    .option-grid { grid-template-columns: 1fr; }
+    .layout-grid { grid-template-columns: 1fr; }
+    .scene-grid { grid-template-columns: 1fr; }
+    .spec-grid { grid-template-columns: 1fr; }
+    .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .audit-list { grid-template-columns: 1fr; }
+    .audit-row:nth-child(2) { border-top: 1px solid var(--line); }
+  }
+  @media (max-width: 720px) {
+    .wrap { width: calc(100% - 20px); padding-top: 14px; }
+    .hero { padding: 18px 16px; }
+    .sec-head { flex-direction: column; align-items: flex-start; }
+    .sec-head .sub { text-align: left; }
+    .duo-bottom { overflow-x: auto; }
+    .screen { min-width: 560px; }
+    .top-screen { min-width: 620px; }
+    .screen-scroll { overflow-x: auto; }
+    .top-cols { gap: 12px; }
+    .top-right { width: 230px; flex-basis: 230px; }
+    .top-title { font-size: 17px; }
+    .light-sample { overflow-x: auto; }
+  }
+</style>
+</head>
+<body class="keys-ring">
+<svg class="svg-defs" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.2"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5v14M19 5.5v13L9 12z"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M18 5v14M5 5.5v13L15 12z"/></symbol>
+    <symbol id="i-rew" viewBox="0 0 24 24"><path d="M4.5 10.5A7.5 7.5 0 1 1 6 16M4 5v6h6"/><text x="10.3" y="15.5" font-size="6.5" fill="currentColor" stroke="none" font-family="sans-serif">10</text></symbol>
+    <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M19.5 10.5A7.5 7.5 0 1 0 18 16M20 5v6h-6"/><text x="8.2" y="15.5" font-size="6.5" fill="currentColor" stroke="none" font-family="sans-serif">10</text></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4l11-11-4-4L4 16v4zM13.5 6.5l4 4"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M18 6l-1.6 1.6M7.6 16.4L6 18"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.4A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.6c0 5-7 9.4-7 9.4z"/></symbol>
+    <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 8v8M9.5 11h5M9.5 13.5h5"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.9 2.6L8.2 13.3 4.2 9.6 9.6 9z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10M8 10.5l4 4 4-4M5 19h14"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><circle cx="6.5" cy="12" r="2"/><circle cx="17" cy="6.5" r="2"/><circle cx="17" cy="17.5" r="2"/><path d="M8.2 11l6.6-3.3M8.2 13l6.6 3.3"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4.5 5.5h15v11h-8l-4 3v-3h-3z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l4 4"/></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c.7-4 3.4-5.6 7-5.6s6.3 1.6 7 5.6"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5v8.5h-5v-5H9v5H4z"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4"/></symbol>
+    <symbol id="i-tv" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M9 21h6"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  </defs>
+</svg>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow">BILI-DUO · DESIGN REVIEW</div>
+    <h1>手柄按键提示：统一设计评审</h1>
+    <p class="lede">
+      把三档手柄风格（Xbox / Retro / DS）、按键指示的视觉和全应用提示层级一次性理顺：
+      同一屏只保留一处页面级手柄提示，按键用统一的键帽组件表达，页面内不再重复堆叠小字提示。
+    </p>
+    <div class="meta-row">
+      <span class="pill warn">预览稿 · 尚未改动 App 代码 / 未安装</span>
+      <span class="pill">目标：下屏 640×480dp · 上屏 832×468dp</span>
+      <span class="pill">三档风格：Xbox / Retro / DS</span>
+      <span class="pill pink">推荐：圆形描边键帽 + 单一全局底栏</span>
+    </div>
+    <div class="controls">
+      <div class="control-group">
+        <span class="control-label">主题预览</span>
+        <div class="seg" role="group" aria-label="主题预览">
+          <button type="button" data-theme="dark" aria-pressed="true">深色</button>
+          <button type="button" data-theme="light" aria-pressed="false">浅色</button>
+        </div>
+      </div>
+      <div class="control-group">
+        <span class="control-label">手柄风格</span>
+        <div class="seg" role="group" aria-label="手柄风格">
+          <button type="button" data-pad="xbox" aria-pressed="true">Xbox</button>
+          <button type="button" data-pad="retro" aria-pressed="false">Retro</button>
+          <button type="button" data-pad="ds" aria-pressed="false">DS</button>
+        </div>
+      </div>
+      <div class="control-group">
+        <span class="control-label">键帽样式</span>
+        <div class="seg" role="group" aria-label="键帽样式">
+          <button type="button" data-keycap="ring" aria-pressed="true">圆形描边</button>
+          <button type="button" data-keycap="solid" aria-pressed="false">实心圆角</button>
+          <button type="button" data-keycap="pill" aria-pressed="false">轻量胶囊</button>
+        </div>
+      </div>
+      <span class="control-note">切换上面三项，下方实时示例、三档映射和各场景 mockup 会同步变化。</span>
+    </div>
+  </header>
+
+  <section id="audit">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">01 · AUDIT</div>
+        <h2>现状审查：为什么看起来乱</h2>
+      </div>
+      <div class="sub">扫描了所有 Kotlin UI 提示、键帽、底栏与弹窗 footer；下面是要解决的真实问题。</div>
+    </div>
+    <div class="stat-row">
+      <div class="stat"><b>约 40 处</b><span>分散在 15+ 个文件的手柄提示字符串；多处靠字符串拼接手写 A/B/Y/X。</span></div>
+      <div class="stat"><b>8–11sp</b><span>提示字号混用，顶屏/直播仅 8sp，低于设计系统最小 11sp 的可读性口径。</span></div>
+      <div class="stat"><b>最多 4 处</b><span>同一页（如动态阅读器/播放页）同时在底栏、页内 footer、标题栏、上屏出现提示。</span></div>
+      <div class="stat"><b>3 种键帽</b><span>顶屏粉色 17dp 方块键帽、底栏纯文字、弹窗纯文字；肩键 LB/RB 与 L1/R1 混用。</span></div>
+    </div>
+    <div class="panel">
+      <div class="audit-list">
+        <div class="audit-row">
+          <div class="where">全局底栏<small>DuoModeBar · 28dp</small></div>
+          <div class="issue">模式 + 页面提示 + <em>A 返回 / B 确认</em> 都是 9–10sp 纯文字，没有键帽；浮层打开时写「菜单 · A 关闭 · 方向键选择」，与弹窗自身的提示重复。</div>
+        </div>
+        <div class="audit-row">
+          <div class="where">播放控制台<small>左栏底部 footer</small></div>
+          <div class="issue">左栏底部还有两行 9.5sp 提示「方向键选择 · B 确认 · A 返回 / L1/R1 切 tab · L2/R2 快退快进 · Y 弹幕 · START…」，与底栏的 PLAYER 页面提示<em>完全重复</em>。</div>
+        </div>
+        <div class="audit-row">
+          <div class="where">直播控制台<small>左栏底部</small></div>
+          <div class="issue">左栏底部「Y 或弹幕 chip 开关 · START 菜单」8sp，底栏 LIVE_PLAYER 已写「Y 弹幕 · START 弹幕设置」；同一信息出现两次。</div>
+        </div>
+        <div class="audit-row">
+          <div class="where">动态阅读/画册<small>DynamicReaderLayer</small></div>
+          <div class="issue">底栏 hintOverride + 正文底部「方向键滚动 · L1/R1… · Y 复制 · A 返回」+ 标题栏「A 返回」+ 图片行「B 查看大图」+ 评论「Y 点赞」，最多 4 处同时可见。</div>
+        </div>
+        <div class="audit-row">
+          <div class="where">上屏<small>TopScreen</small></div>
+          <div class="issue">待机/预览/环境场景用粉色方块 B 键帽 + 纯文字「A 返回」，只给 B 做了键帽；ambient/preview 字符串里还写死 B/A，无法跟随 DS/Xbox 手柄切换。</div>
+        </div>
+        <div class="audit-row">
+          <div class="where">浮层/弹窗<small>DuoChoice · 播放设置 · 更新…</small></div>
+          <div class="issue">DuoChoice 标题右侧、PGC 筛选标题右侧、播放设置底部、图片查看器底部、UpdateOverlay 底部、直播设置底部各自写「A 关闭」，且与底栏菜单模式重复；箭头/肩键都没有键帽。</div>
+        </div>
+        <div class="audit-row">
+          <div class="where">列表小提示<small>搜索 · 下载 · 消息 · 设置</small></div>
+          <div class="issue">「L1/R1 切换」「L2/R2 排序」「↑↓ 分类 · → 进入」以 8–9sp 纯文字贴在 chip 行 / 分类栏底部，与底栏同路由提示重复；且 LB/RB、L1/R1 命名混用。</div>
+        </div>
+        <div class="audit-row">
+          <div class="where">设置 → 手柄<small>GamepadSettings</small></div>
+          <div class="issue">「实体按键」四行与提示文案仍是字母，未区分 Xbox/Retro 的键码归一化与 DS 手柄的 PlayStation 符号；底栏与首次设置弹层各写一套。</div>
+        </div>
+      </div>
+      <p class="audit-note">
+        根因不是某一处样式没改，而是缺少「手柄提示组件 + 放置规则」：每个页面各自实现了 footer/Text，所以出现重复、字号不一、键帽不统一和写死字母。下面给出视觉方案和布局方案，分别选择后我再统一落地。
+      </p>
+    </div>
+  </section>
+
+  <section id="keycaps">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">02 · KEYCAP SYSTEM</div>
+        <h2>按键指示样式：三个方向</h2>
+      </div>
+      <div class="sub">都支持 Xbox/Retro 字母（B/A/Y/X）与 DS 符号（✕/○/□/△），以及 L1/R1、L2/R2、START、↑↓ 等宽键。点击顶部「键帽样式」可切换下方场景。</div>
+    </div>
+    <div class="option-grid">
+      <article class="option-card recommended keys-ring" data-variant="keycap-ring">
+        <span class="tag">推荐 · 用户想法</span>
+        <h3>方案 A · 圆形描边键帽</h3>
+        <div class="key-stage">
+          <div class="hint-row">
+            <span class="hint-item"><span class="key" data-face="confirm">B</span><span class="hint-label">确认</span></span>
+            <span class="hint-item"><span class="key" data-face="back">A</span><span class="hint-label">返回</span></span>
+            <span class="hint-item"><span class="key" data-face="action">Y</span><span class="hint-label">弹幕</span></span>
+            <span class="hint-item"><span class="key" data-face="unbound">X</span><span class="hint-label">未绑定</span></span>
+          </div>
+          <div class="hint-row">
+            <span class="hint-item"><span class="key wide" data-wide="l1">L1</span><span class="key wide" data-wide="r1">R1</span><span class="hint-label">切 tab</span></span>
+            <span class="hint-item"><span class="key wide" data-wide="l2">L2</span><span class="key wide" data-wide="r2">R2</span><span class="hint-label">快退快进</span></span>
+            <span class="hint-item"><span class="key wide" data-wide="start">START</span><span class="hint-label">设置</span></span>
+            <span class="hint-item"><span class="key" data-wide="updown">↑↓</span><span class="hint-label">选择</span></span>
+          </div>
+        </div>
+        <p>在字母/符号外套一圈 1.25dp 描边，像实体手柄按键的轮廓。中性描边不抢白色焦点环，也不使用品牌粉；DS 符号同样落在圆环里，尺寸一致。</p>
+        <div class="key-note">尺寸：正文 20dp · 底栏 16dp · 上屏 18dp；描边 1.25dp / 30% 白（亮色 30% 黑）。</div>
+      </article>
+
+      <article class="option-card keys-solid" data-variant="keycap-solid">
+        <span class="tag">备选 · 更像实体键</span>
+        <h3>方案 B · 实心圆角键帽</h3>
+        <div class="key-stage">
+          <div class="hint-row">
+            <span class="hint-item"><span class="key" data-face="confirm">B</span><span class="hint-label">确认</span></span>
+            <span class="hint-item"><span class="key" data-face="back">A</span><span class="hint-label">返回</span></span>
+            <span class="hint-item"><span class="key" data-face="action">Y</span><span class="hint-label">弹幕</span></span>
+            <span class="hint-item"><span class="key" data-face="unbound">X</span><span class="hint-label">未绑定</span></span>
+          </div>
+          <div class="hint-row">
+            <span class="hint-item"><span class="key wide" data-wide="l1">L1</span><span class="key wide" data-wide="r1">R1</span><span class="hint-label">切 tab</span></span>
+            <span class="hint-item"><span class="key wide" data-wide="l2">L2</span><span class="key wide" data-wide="r2">R2</span><span class="hint-label">快退快进</span></span>
+            <span class="hint-item"><span class="key wide" data-wide="start">START</span><span class="hint-label">设置</span></span>
+            <span class="hint-item"><span class="key" data-wide="updown">↑↓</span><span class="hint-label">选择</span></span>
+          </div>
+        </div>
+        <p>实心圆角块 + 底部内阴影，触感更像实体键帽。辨识度最强，但在一行很多提示时视觉重量偏大，底栏里容易和文字抢主次。</p>
+        <div class="key-note">尺寸：22×20dp · 圆角 6dp；亮色使用 surface3 填充，不用纯白。</div>
+      </article>
+
+      <article class="option-card keys-pill" data-variant="keycap-pill">
+        <span class="tag">备选 · 最轻量</span>
+        <h3>方案 C · 轻量胶囊描边</h3>
+        <div class="key-stage">
+          <div class="hint-row">
+            <span class="hint-item"><span class="key" data-face="confirm">B</span><span class="hint-label">确认</span></span>
+            <span class="hint-item"><span class="key" data-face="back">A</span><span class="hint-label">返回</span></span>
+            <span class="hint-item"><span class="key" data-face="action">Y</span><span class="hint-label">弹幕</span></span>
+            <span class="hint-item"><span class="key" data-face="unbound">X</span><span class="hint-label">未绑定</span></span>
+          </div>
+          <div class="hint-row">
+            <span class="hint-item"><span class="key wide" data-wide="l1">L1</span><span class="key wide" data-wide="r1">R1</span><span class="hint-label">切 tab</span></span>
+            <span class="hint-item"><span class="key wide" data-wide="l2">L2</span><span class="key wide" data-wide="r2">R2</span><span class="hint-label">快退快进</span></span>
+            <span class="hint-item"><span class="key wide" data-wide="start">START</span><span class="hint-label">设置</span></span>
+            <span class="hint-item"><span class="key" data-wide="updown">↑↓</span><span class="hint-label">选择</span></span>
+          </div>
+        </div>
+        <p>只保留 1dp 细边胶囊，视觉重量最接近当前文字提示，适合信息密集的底栏；但“这是手柄按钮”的轮廓感比圆环/实心弱。</p>
+        <div class="key-note">尺寸：高度 20dp · 圆角 999 · 透明填充 + 1dp outlineStrong。</div>
+      </article>
+    </div>
+  </section>
+
+  <section id="layouts">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">03 · PLACEMENT</div>
+        <h2>提示放哪里：两个布局方向</h2>
+      </div>
+      <div class="sub">两者都使用同一套键帽组件；区别是页面级提示的归属。左为推荐方案，右为对照。</div>
+    </div>
+    <div class="layout-grid">
+      <article class="layout-card recommended" data-variant="layout-global">
+        <h3><span class="tag">推荐</span>布局 A · 单一全局底栏</h3>
+        <p class="desc">页面级手柄提示只出现在底栏；页面内删除重复 footer / 标题提示。只有紧贴具体控件的动作提示（如「B 查看大图」「Y 点赞」）保留为控件级小键帽，不再写通用长句。</p>
+        <div class="screen-scroll">
+          <div class="screen keys-ring">
+            <div class="screen-body">
+              <div class="pc">
+                <aside class="pc-left">
+                  <div class="pc-title"><svg class="ico"><use href="#i-back"/></svg><span>40元整机仅重70克的2+16G电脑棒，还搭载ChromeOS?!</span></div>
+                  <div class="pc-meta">弗朗斯乔 · 2263播放 · 20弹幕</div>
+                  <div class="pc-times mono"><span>00:07</span><span>06:43</span></div>
+                  <div class="pc-progress"><i></i></div>
+                  <div class="pc-transport">
+                    <span class="pc-round"><svg class="ico"><use href="#i-prev"/></svg></span>
+                    <span class="pc-round"><svg class="ico"><use href="#i-rew"/></svg></span>
+                    <span class="pc-round big"><svg class="ico lg"><use href="#i-pause"/></svg></span>
+                    <span class="pc-round"><svg class="ico"><use href="#i-fwd"/></svg></span>
+                    <span class="pc-round"><svg class="ico"><use href="#i-next"/></svg></span>
+                  </div>
+                  <div class="pc-input"><svg class="ico"><use href="#i-edit"/></svg><span>发一条弹幕…</span><span style="margin-left:auto">滚动</span></div>
+                  <div class="pc-chips">
+                    <span class="chip">4K</span><span class="chip">1.0x</span><span class="chip on">弹幕 开</span><span class="chip">音量 100%</span><span class="chip"><svg class="ico sm"><use href="#i-gear"/></svg></span>
+                  </div>
+                  <div class="pc-section"><span>接下来播放</span><span>单P</span></div>
+                  <div class="pc-next">
+                    <span class="cover"></span>
+                    <div><div class="pc-next-title">单P视频 · 下一条推荐</div><div class="pc-next-meta">UP 主 · 12:35</div></div>
+                  </div>
+                </aside>
+                <section class="pc-right">
+                  <div class="pc-tabs"><b>简介</b><span>评论 9</span><span>分P</span><span>推荐</span></div>
+                  <div class="intro">
+                    <span class="cover"></span>
+                    <div>
+                      <div class="intro-title">40元整机仅重70克的2+16G电脑棒，还搭载ChromeOS?!</div>
+                      <div class="intro-meta"><span>2263 播放</span><span>41 点赞</span><span>币 5</span><span>收藏 21</span></div>
+                      <div class="intro-meta"><span>2026-11-12 · 视频</span></div>
+                    </div>
+                  </div>
+                  <div class="owner-row">
+                    <span class="avatar"></span>
+                    <div style="flex:1"><div class="owner-name">弗朗斯乔</div><div class="owner-sub">UP 主 · 空间 ›</div></div>
+                    <span class="pill-btn">关注</span>
+                  </div>
+                  <div class="action-row">
+                    <span class="pill-btn"><svg class="ico"><use href="#i-heart"/></svg>点赞</span>
+                    <span class="pill-btn"><svg class="ico"><use href="#i-coin"/></svg>投币</span>
+                    <span class="pill-btn"><svg class="ico"><use href="#i-star"/></svg>收藏</span>
+                    <span class="pill-btn"><svg class="ico"><use href="#i-download"/></svg>下载</span>
+                  </div>
+                  <div class="action-row">
+                    <span class="pill-btn"><svg class="ico"><use href="#i-clock"/></svg>稍后再看</span>
+                    <span class="pill-btn"><svg class="ico"><use href="#i-share"/></svg>分享</span>
+                  </div>
+                  <div class="desc"><b>简介</b>好久没有更新这个捡垃圾系列了，大家要是有什么想让我捡的欢迎在评论区留言呀！最近学业越来越繁忙了，更新计划可能会放缓。</div>
+                </section>
+              </div>
+            </div>
+            <div class="duo-bottom">
+              <span class="mode"><span class="dot"></span><span class="mode-label">播放控制</span></span>
+              <div class="bar-page">
+                <span class="hint-item"><span class="key wide">L1</span><span class="key wide">R1</span><span class="hint-label">切 tab</span></span>
+                <span class="sep"></span>
+                <span class="hint-item"><span class="key wide">L2</span><span class="key wide">R2</span><span class="hint-label">快退快进</span></span>
+                <span class="sep"></span>
+                <span class="hint-item"><span class="key" data-face="action">Y</span><span class="hint-label">弹幕</span></span>
+                <span class="sep"></span>
+                <span class="hint-item"><span class="key wide">START</span><span class="hint-label">弹幕/字幕</span></span>
+              </div>
+              <div class="bar-right">
+                <span class="hint-item"><span class="key" data-face="back">A</span><span class="hint-label">返回</span></span>
+                <span class="hint-item"><span class="key" data-face="confirm">B</span><span class="hint-label">确认</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <ul>
+          <li>删除：播放左栏 footer、直播左栏 footer、动态 footer/标题「A 返回」、设置侧栏提示、各 chip 行的「L1/R1 切换 / L2/R2 排序」。</li>
+          <li>浮层打开时由浮层接管底栏提示（如「菜单 · A 关闭 · ↑↓ 选择」），弹窗内部不再重复写「A 关闭」。</li>
+          <li>上屏每个场景只保留 1 个键帽提示 chip（B 开始播放 / A 返回），其余是状态 footer。</li>
+        </ul>
+      </article>
+
+      <article class="layout-card" data-variant="layout-context">
+        <h3>布局 B · 极简底栏 + 就近上下文提示</h3>
+        <p class="desc">底栏只保留模式与返回/确认；页面内的上下文提示（播放左栏底部、动态阅读底部、浮层底部）各保留一处，用统一键帽重写。内容离操作更近，但提示位置仍有多个。</p>
+        <div class="screen-scroll">
+          <div class="screen keys-ring">
+            <div class="screen-body">
+              <div class="pc">
+                <aside class="pc-left">
+                  <div class="pc-title"><svg class="ico"><use href="#i-back"/></svg><span>40元整机仅重70克的2+16G电脑棒，还搭载ChromeOS?!</span></div>
+                  <div class="pc-meta">弗朗斯乔 · 2263播放 · 20弹幕</div>
+                  <div class="pc-times mono"><span>00:07</span><span>06:43</span></div>
+                  <div class="pc-progress"><i></i></div>
+                  <div class="pc-transport">
+                    <span class="pc-round"><svg class="ico"><use href="#i-prev"/></svg></span>
+                    <span class="pc-round"><svg class="ico"><use href="#i-rew"/></svg></span>
+                    <span class="pc-round big"><svg class="ico lg"><use href="#i-pause"/></svg></span>
+                    <span class="pc-round"><svg class="ico"><use href="#i-fwd"/></svg></span>
+                    <span class="pc-round"><svg class="ico"><use href="#i-next"/></svg></span>
+                  </div>
+                  <div class="pc-input"><svg class="ico"><use href="#i-edit"/></svg><span>发一条弹幕…</span><span style="margin-left:auto">滚动</span></div>
+                  <div class="pc-chips">
+                    <span class="chip">4K</span><span class="chip">1.0x</span><span class="chip on">弹幕 开</span><span class="chip">音量 100%</span><span class="chip"><svg class="ico sm"><use href="#i-gear"/></svg></span>
+                  </div>
+                  <div class="pc-section"><span>接下来播放</span><span>单P</span></div>
+                  <div class="pc-next">
+                    <span class="cover"></span>
+                    <div><div class="pc-next-title">单P视频 · 下一条推荐</div><div class="pc-next-meta">UP 主 · 12:35</div></div>
+                  </div>
+                  <div class="pc-foot-hints">
+                    <div class="hint-line">
+                      <span class="hint-item"><span class="key" data-face="back">A</span><span class="hint-label">返回</span></span>
+                      <span class="hint-item"><span class="key" data-face="confirm">B</span><span class="hint-label">确认</span></span>
+                      <span class="hint-item"><span class="key wide">START</span><span class="hint-label">设置</span></span>
+                    </div>
+                    <div class="hint-line">
+                      <span class="hint-item"><span class="key wide">L1</span><span class="key wide">R1</span><span class="hint-label">切 tab</span></span>
+                      <span class="hint-item"><span class="key wide">L2</span><span class="key wide">R2</span><span class="hint-label">快退快进</span></span>
+                      <span class="hint-item"><span class="key" data-face="action">Y</span><span class="hint-label">弹幕</span></span>
+                    </div>
+                  </div>
+                </aside>
+                <section class="pc-right">
+                  <div class="pc-tabs"><b>简介</b><span>评论 9</span><span>分P</span><span>推荐</span></div>
+                  <div class="intro">
+                    <span class="cover"></span>
+                    <div>
+                      <div class="intro-title">40元整机仅重70克的2+16G电脑棒，还搭载ChromeOS?!</div>
+                      <div class="intro-meta"><span>2263 播放</span><span>41 点赞</span><span>币 5</span><span>收藏 21</span></div>
+                    </div>
+                  </div>
+                  <div class="owner-row">
+                    <span class="avatar"></span>
+                    <div style="flex:1"><div class="owner-name">弗朗斯乔</div><div class="owner-sub">UP 主 · 空间 ›</div></div>
+                    <span class="pill-btn">关注</span>
+                  </div>
+                  <div class="action-row">
+                    <span class="pill-btn"><svg class="ico"><use href="#i-heart"/></svg>点赞</span>
+                    <span class="pill-btn"><svg class="ico"><use href="#i-coin"/></svg>投币</span>
+                    <span class="pill-btn"><svg class="ico"><use href="#i-star"/></svg>收藏</span>
+                    <span class="pill-btn"><svg class="ico"><use href="#i-download"/></svg>下载</span>
+                  </div>
+                  <div class="action-row">
+                    <span class="pill-btn"><svg class="ico"><use href="#i-clock"/></svg>稍后再看</span>
+                    <span class="pill-btn"><svg class="ico"><use href="#i-share"/></svg>分享</span>
+                  </div>
+                  <div class="desc"><b>简介</b>好久没有更新这个捡垃圾系列了，大家要是有什么想让我捡的欢迎在评论区留言呀！最近学业越来越繁忙了，更新计划可能会放缓。</div>
+                </section>
+              </div>
+            </div>
+            <div class="duo-bottom">
+              <span class="mode"><span class="dot"></span><span class="mode-label">播放控制</span></span>
+              <div class="bar-page"></div>
+              <div class="bar-right">
+                <span class="hint-item"><span class="key" data-face="back">A</span><span class="hint-label">返回</span></span>
+                <span class="hint-item"><span class="key" data-face="confirm">B</span><span class="hint-label">确认</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <ul>
+          <li>底栏只保留模式 + 返回/确认；页面提示在页面内各自一处。</li>
+          <li>需要逐个页面改 footer 样式并确保不新增重复；信息离操作更近，但全应用仍有 5+ 个提示位置。</li>
+          <li>动态阅读器、直播、弹窗仍各有一行；统一性不如布局 A 彻底。</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section id="scenarios">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">04 · SCENARIOS</div>
+        <h2>统一后的场景示例（推荐样式 + 布局 A）</h2>
+      </div>
+      <div class="sub">以下 mockup 都用同一套键帽和「底栏唯一页面提示」规则；顶部开关可切换主题、手柄风格和键帽样式。</div>
+    </div>
+    <div class="scene-grid">
+      <article class="scene-card" data-variant="scene-dynamic">
+        <div class="scene-title"><h3>动态阅读 · 详情/图片</h3><span>下屏 640×480</span></div>
+        <div class="screen-scroll">
+          <div class="screen keys-ring">
+            <div class="screen-body">
+              <div class="reader">
+                <div class="reader-head">
+                  <svg class="ico"><use href="#i-back"/></svg>
+                  <span class="reader-title">动态正文</span>
+                  <span class="reader-tab on">正文</span>
+                  <span class="reader-tab">评论 3</span>
+                </div>
+                <div class="reader-body">今天去了趟线下店，摸到了新的双屏掌机。上下两块屏的分工很有意思：一块专心显示，另一块负责操作。顺手拍了几张和旧机器的对比。</div>
+                <div class="reader-sub">#双屏掌机 #Retroid Pocket Duo</div>
+                <div class="reader-img-head">
+                  <span>图片 1 / 4</span>
+                  <span class="grow"></span>
+                  <span class="inline-key-hint"><span class="key" data-face="confirm">B</span><span>查看大图</span></span>
+                </div>
+                <div class="img-grid"><span class="img-tile"></span><span class="img-tile"></span><span class="img-tile"></span></div>
+                <div class="reader-sub" style="margin-top:4px">赞 12 · 评论 3 · 转发 1</div>
+                <div class="reader-sub"><b style="color:var(--text);font-weight:600">评论 3</b> · 这个双屏分工看着真舒服</div>
+              </div>
+            </div>
+            <div class="duo-bottom">
+              <span class="mode"><span class="dot" style="background:var(--blue)"></span><span class="mode-label">浏览</span></span>
+              <div class="bar-page">
+                <span class="hint-item"><span class="key wide">L1</span><span class="key wide">R1</span><span class="hint-label">正文/评论</span></span>
+                <span class="sep"></span>
+                <span class="hint-item"><span class="key" data-face="action">Y</span><span class="hint-label">点赞/复制</span></span>
+                <span class="sep"></span>
+                <span class="hint-item"><span class="key" data-wide="updown">↑↓</span><span class="hint-label">滚动</span></span>
+              </div>
+              <div class="bar-right">
+                <span class="hint-item"><span class="key" data-face="back">A</span><span class="hint-label">返回</span></span>
+                <span class="hint-item"><span class="key" data-face="confirm">B</span><span class="hint-label">确认</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="scene-note">删掉正文底部的整行提示和标题栏的「A 返回」；仅保留紧贴图片行的控件级 <b>B 查看大图</b>。页面级提示统一在底栏。</p>
+      </article>
+
+      <article class="scene-card" data-variant="scene-overlay">
+        <div class="scene-title"><h3>播放设置浮层</h3><span>下屏 640×480</span></div>
+        <div class="screen-scroll">
+          <div class="screen keys-ring">
+            <div class="screen-body overlay-stage">
+              <div class="pc">
+                <aside class="pc-left">
+                  <div class="pc-title"><svg class="ico"><use href="#i-back"/></svg><span>40元整机仅重70克的2+16G电脑棒，还搭载ChromeOS?!</span></div>
+                  <div class="pc-meta">弗朗斯乔 · 2263播放 · 20弹幕</div>
+                  <div class="pc-times mono"><span>00:07</span><span>06:43</span></div>
+                  <div class="pc-progress"><i></i></div>
+                  <div class="pc-transport">
+                    <span class="pc-round"><svg class="ico"><use href="#i-prev"/></svg></span>
+                    <span class="pc-round"><svg class="ico"><use href="#i-rew"/></svg></span>
+                    <span class="pc-round big"><svg class="ico lg"><use href="#i-pause"/></svg></span>
+                    <span class="pc-round"><svg class="ico"><use href="#i-fwd"/></svg></span>
+                    <span class="pc-round"><svg class="ico"><use href="#i-next"/></svg></span>
+                  </div>
+                  <div class="pc-input"><svg class="ico"><use href="#i-edit"/></svg><span>发一条弹幕…</span><span style="margin-left:auto">滚动</span></div>
+                  <div class="pc-chips"><span class="chip">4K</span><span class="chip">1.0x</span><span class="chip on">弹幕 开</span><span class="chip">音量 100%</span><span class="chip"><svg class="ico sm"><use href="#i-gear"/></svg></span></div>
+                </aside>
+                <section class="pc-right">
+                  <div class="pc-tabs"><b>简介</b><span>评论 9</span><span>分P</span><span>推荐</span></div>
+                  <div class="desc"><b>简介</b>好久没有更新这个捡垃圾系列了，大家要是有什么想让我捡的欢迎在评论区留言呀。</div>
+                </section>
+              </div>
+              <div class="overlay-scrim"></div>
+              <div class="overlay-card">
+                <div class="oc-title"><span>播放设置</span></div>
+                <div class="oc-tabs"><span class="oc-tab on">弹幕</span><span class="oc-tab">字幕</span><span class="oc-tab">音轨</span><span class="oc-tab">播放</span></div>
+                <div class="oc-row focus"><b>显示弹幕</b><span class="val">开</span></div>
+                <div class="oc-row"><b>不透明度</b><span>70%</span></div>
+                <div class="oc-row"><b>弹幕速度</b><span>1.0x</span></div>
+                <div class="oc-row"><b>字号</b><span>标准</span></div>
+                <div class="oc-row"><b>显示区域</b><span>全屏</span></div>
+                <div class="oc-row"><b>描边</b><span>有</span></div>
+                <div class="oc-row"><b>同屏上限</b><span>60</span></div>
+              </div>
+            </div>
+            <div class="duo-bottom">
+              <span class="mode"><span class="dot" style="background:var(--amber)"></span><span class="mode-label">菜单</span></span>
+              <div class="bar-page">
+                <span class="hint-item"><span class="key" data-wide="updown">↑↓</span><span class="hint-label">选择</span></span>
+                <span class="sep"></span>
+                <span class="hint-item"><span class="key wide">L1</span><span class="key wide">R1</span><span class="hint-label">切标签</span></span>
+              </div>
+              <div class="bar-right">
+                <span class="hint-item"><span class="key" data-face="back">A</span><span class="hint-label">关闭</span></span>
+                <span class="hint-item"><span class="key" data-face="confirm">B</span><span class="hint-label">确认</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="scene-note">浮层接管底栏：右侧从「A 返回」变成「A 关闭」，中部换成浮层自己的操作提示；弹窗内部删除原「A 关闭」与底部快捷键行，避免三处重复。</p>
+      </article>
+
+      <article class="scene-card" data-variant="scene-live">
+        <div class="scene-title"><h3>直播控制台</h3><span>下屏 640×480</span></div>
+        <div class="screen-scroll">
+          <div class="screen keys-ring">
+            <div class="screen-body">
+              <div class="live-left">
+                <div class="live-cover"></div>
+                <div class="live-title">一起看新番！今晚八点准时开播</div>
+                <div class="live-anchor">
+                  <span class="avatar"></span>
+                  <div style="flex:1"><div class="owner-name">主播名字</div><div class="owner-sub">12.8 万人气 · 虚拟主播</div></div>
+                </div>
+                <div class="live-round-row">
+                  <span class="pc-round"><svg class="ico"><use href="#i-rew"/></svg></span>
+                  <span class="pc-round"><svg class="ico"><use href="#i-pause"/></svg></span>
+                  <span class="pc-round"><svg class="ico"><use href="#i-camera"/></svg></span>
+                </div>
+                <div class="pc-chips"><span class="chip">原画</span><span class="chip on">弹幕 开</span><span class="chip"><svg class="ico sm"><use href="#i-gear"/></svg></span></div>
+              </div>
+              <section class="live-right">
+                <div class="pc-tabs"><b>直播评论</b><span>直播信息</span></div>
+                <div class="chat-line"><b>22:01</b><span><span class="chat-badge">粉丝牌</span>今晚的直播看起来不错</span></div>
+                <div class="chat-line"><b>22:01</b><span>这个双屏掌机真的很有意思</span></div>
+                <div class="chat-line"><b>22:02</b><span>主播能演示一下分屏操作吗</span></div>
+                <div class="chat-line"><b>22:02</b><span>弹幕密度好高，看着很舒服</span></div>
+                <div class="chat-line"><b>22:03</b><span>关注了，期待下一期</span></div>
+                <div class="chat-input">发个弹幕支持一下…</div>
+              </section>
+            </div>
+            <div class="duo-bottom">
+              <span class="mode"><span class="dot"></span><span class="mode-label">播放控制</span></span>
+              <div class="bar-page">
+                <span class="hint-item"><span class="key" data-wide="updown">↑↓</span><span class="hint-label">/</span><span class="key" data-face="confirm">B</span><span class="hint-label">评论/信息</span></span>
+                <span class="sep"></span>
+                <span class="hint-item"><span class="key" data-face="action">Y</span><span class="hint-label">弹幕</span></span>
+                <span class="sep"></span>
+                <span class="hint-item"><span class="key wide">START</span><span class="hint-label">弹幕设置</span></span>
+              </div>
+              <div class="bar-right">
+                <span class="hint-item"><span class="key" data-face="back">A</span><span class="hint-label">返回</span></span>
+                <span class="hint-item"><span class="key" data-face="confirm">B</span><span class="hint-label">确认</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="scene-note">删除左栏底部 8sp 的「Y 或弹幕 chip 开关 · START 菜单」；这些动作已在底栏（LIVE_PLAYER 页面提示）完整表达。</p>
+      </article>
+
+      <article class="scene-card" data-variant="scene-settings">
+        <div class="scene-title"><h3>设置 → 手柄（三档风格）</h3><span>下屏 640×480</span></div>
+        <div class="screen-scroll">
+          <div class="screen keys-ring">
+            <div class="screen-body">
+              <div class="settings">
+                <div class="set-rail">
+                  <span class="dotlogo"><svg class="ico lg"><use href="#i-home"/></svg></span>
+                  <span class="rail-item"><svg class="ico"><use href="#i-search"/></svg></span>
+                  <span class="rail-item"><svg class="ico"><use href="#i-person"/></svg></span>
+                  <span class="rail-item"><svg class="ico"><use href="#i-layers"/></svg></span>
+                </div>
+                <div class="set-cats">
+                  <span class="set-cat"><svg class="ico"><use href="#i-play"/></svg>播放</span>
+                  <span class="set-cat on"><svg class="ico"><use href="#i-gear"/></svg>手柄</span>
+                  <span class="set-cat"><svg class="ico"><use href="#i-tv"/></svg>网络</span>
+                  <span class="set-cat"><svg class="ico"><use href="#i-star"/></svg>外观</span>
+                  <span class="set-cat"><svg class="ico"><use href="#i-menu"/></svg>弹幕</span>
+                  <span class="set-cat"><svg class="ico"><use href="#i-download"/></svg>存储</span>
+                  <span class="set-cat"><svg class="ico"><use href="#i-chat"/></svg>关于</span>
+                </div>
+                <div class="set-main">
+                  <div class="st">手柄风格</div>
+                  <div class="set-row focus"><b>当前风格</b><span class="val" data-pad-value>Xbox 模式</span></div>
+                  <div class="set-note">请与 RP Duo 系统「手柄风格」保持一致，仅用于匹配键码映射；界面提示始终按当前手柄显示。</div>
+                  <div class="st">实体按键</div>
+                  <div class="set-key-row"><span class="left"><span class="key" data-face="confirm">B</span><span>下 · 确认 / 播放 / 输入</span></span></div>
+                  <div class="set-key-row"><span class="left"><span class="key" data-face="back">A</span><span>右 · 返回 / 关闭 / 收键盘</span></span></div>
+                  <div class="set-key-row"><span class="left"><span class="key" data-face="action">Y</span><span>左 · 刷新 / 点赞 / 弹幕开关</span></span></div>
+                  <div class="set-key-row"><span class="left"><span class="key" data-face="unbound">X</span><span>上 · 未绑定</span></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="duo-bottom">
+              <span class="mode"><span class="dot" style="background:var(--blue)"></span><span class="mode-label">浏览</span></span>
+              <div class="bar-page">
+                <span class="hint-item"><span class="key wide">L1</span><span class="key wide">R1</span><span class="hint-label">切分类</span></span>
+                <span class="sep"></span>
+                <span class="hint-item"><span class="key" data-wide="updown">↑↓</span><span class="hint-label">选择</span></span>
+                <span class="hint-item"><span class="key" data-wide="right">→</span><span class="hint-label">进入</span></span>
+              </div>
+              <div class="bar-right">
+                <span class="hint-item"><span class="key" data-face="back">A</span><span class="hint-label">返回</span></span>
+                <span class="hint-item"><span class="key" data-face="confirm">B</span><span class="hint-label">确认</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="scene-note">三档风格接入「当前风格」；「实体按键」四行跟随当前风格/手柄显示键帽（Xbox/Retro 为 B/A/Y/X，DS 为 ✕/○/□/△）。分类栏底部的小提示删除，导航提示只留在底栏。</p>
+      </article>
+
+      <article class="scene-card" data-variant="scene-home">
+        <div class="scene-title"><h3>首页 · 浏览</h3><span>下屏 640×480</span></div>
+        <div class="screen-scroll">
+          <div class="screen keys-ring">
+            <div class="screen-body">
+              <div class="home">
+                <div class="home-rail">
+                  <span class="dotlogo" style="width:30px;height:30px"><svg class="ico lg"><use href="#i-home"/></svg></span>
+                  <span class="rail-item on"><svg class="ico"><use href="#i-home"/></svg></span>
+                  <span class="rail-item"><svg class="ico"><use href="#i-layers"/></svg></span>
+                  <span class="rail-item"><svg class="ico"><use href="#i-search"/></svg></span>
+                  <span class="rail-item"><svg class="ico"><use href="#i-person"/></svg></span>
+                </div>
+                <div class="home-main">
+                  <div class="home-tabs"><span>直播</span><b>推荐</b><span>热门</span><span>排行</span><span>番剧</span><span>影视</span></div>
+                  <div class="home-grid">
+                    <div class="home-card focus"><div class="thumb"></div><div class="meta">取暖实力排行<div class="sub">东方日出哇 · 93万播放</div></div></div>
+                    <div class="home-card"><div class="thumb"></div><div class="meta">全国前10黄金矿工都匹配在一起了！<div class="sub">沉默寡言白河愁 · 391万播放</div></div></div>
+                    <div class="home-card"><div class="thumb"></div><div class="meta">我在“刘晓艳行动”里见到了自己<div class="sub">考研英语大雁 · 25万播放</div></div></div>
+                    <div class="home-card"><div class="thumb"></div><div class="meta">下班了花80块吃羊蝎子火锅<div class="sub">小岳来了24 · 106万播放</div></div></div>
+                    <div class="home-card"><div class="thumb"></div><div class="meta">好冷毒的知识 居然以这种方式进入我的大脑<div class="sub">剑舞流云 · 130万播放</div></div></div>
+                    <div class="home-card"><div class="thumb"></div><div class="meta">香港蔡天凤碎尸案：从案发到宣判<div class="sub">X调查 · 161万播放</div></div></div>
+                    <div class="home-card"><div class="thumb"></div><div class="meta">下班了花80块吃羊蝎子火锅<div class="sub">小岳来了24 · 106万播放</div></div></div>
+                    <div class="home-card"><div class="thumb"></div><div class="meta">探索全球排名第一的餐厅！提前180天预定<div class="sub">Meetfood觅食 · 311万播放</div></div></div>
+                    <div class="home-card"><div class="thumb"></div><div class="meta">【4K修复】那年夏天的演唱会现场<div class="sub">音乐搬运工 · 88万播放</div></div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="duo-bottom">
+              <span class="mode"><span class="dot" style="background:var(--blue)"></span><span class="mode-label">浏览</span></span>
+              <div class="bar-page">
+                <span class="hint-item"><span class="key" data-face="action">Y</span><span class="hint-label">刷新</span></span>
+                <span class="sep"></span>
+                <span class="hint-item"><span class="key wide">L1</span><span class="key wide">R1</span><span class="hint-label">切标签</span></span>
+                <span class="sep"></span>
+                <span class="hint-item"><span class="key wide">L2</span><span class="key wide">R2</span><span class="hint-label">直播/排行分区</span></span>
+              </div>
+              <div class="bar-right">
+                <span class="hint-item"><span class="key" data-face="back">A</span><span class="hint-label">返回</span></span>
+                <span class="hint-item"><span class="key" data-face="confirm">B</span><span class="hint-label">确认</span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="scene-note">卡片聚焦时仍通过底栏提示更新（Home 的 hintOverride 保留到底栏）：<b>[START] 不感兴趣 · [Y] 刷新 · [L1]/[R1] 切标签</b>，不在卡片上叠字。</p>
+      </article>
+
+      <article class="scene-card wide" data-variant="scene-top">
+        <div class="scene-title"><h3>上屏 · 待机 / 预览 / 环境场景</h3><span>上屏 832×468dp · 只读</span></div>
+        <div class="screen-scroll">
+        <div class="top-screen">
+          <div class="backdrop"></div>
+          <div class="top-inner">
+            <div class="top-head"><b>Bili-Duo</b><span>PREVIEW · 上屏预览</span></div>
+            <div class="top-cols">
+              <div class="top-left">
+                <span class="top-eyebrow">● 推荐 · 视频</span>
+                <div class="top-title">40元整机仅重70克的2+16G电脑棒，还搭载ChromeOS?!</div>
+                <div class="top-sub">聚焦卡片查看封面、简介与 UP 主，开始播放后自动切换为视频画面。</div>
+                <div class="top-chip">
+                  <span class="hint-item"><span class="key" data-face="confirm">B</span><span>开始播放</span></span>
+                  <span class="sep"></span>
+                  <span class="hint-item"><span class="key" data-face="back">A</span><span>返回</span></span>
+                </div>
+              </div>
+              <div class="top-right">
+                <div class="top-cover"></div>
+                <div class="top-ptitle">40元整机仅重70克的2+16G电脑棒，还搭载ChromeOS?!</div>
+                <div class="top-pmeta">弗朗斯乔 · 2263 播放 · 41 点赞 · 2026-11-12</div>
+                <div class="top-pmeta">好久没有更新这个捡垃圾系列了，大家要是有什么想让我捡的欢迎在评论区留言呀！</div>
+              </div>
+            </div>
+            <div class="top-footer"><span>上屏只读 · 播放后自动切换视频</span><span class="rule"></span><span>PREVIEW</span><span class="grow"></span><span>上屏只读</span></div>
+          </div>
+        </div>
+        </div>
+        <div class="top-mini-grid">
+          <div class="top-mini">
+            <span class="mini-k">LIVE · 环境场景</span>
+            <span class="mini-t">直播</span>
+            <span class="mini-d">聚焦直播间，上屏展示封面、主播与实时人气。</span>
+            <span class="top-chip"><span class="hint-item"><span class="key" data-face="confirm">B</span><span>直接进入直播</span></span></span>
+          </div>
+          <div class="top-mini">
+            <span class="mini-k">HOME · 待机场景</span>
+            <span class="mini-t">首页</span>
+            <span class="mini-d">移动焦点或触摸视频卡片，上屏展示封面、简介与 UP 主。</span>
+            <span class="top-chip"><span class="hint-item"><span class="key" data-face="confirm">B</span><span>开始播放</span></span><span class="sep"></span><span class="hint-item"><span class="key" data-face="back">A</span><span>返回</span></span></span>
+          </div>
+        </div>
+        <p class="scene-note">上屏使用同一套键帽（18dp 圆环，深色底板上保持中性白描边），与下屏底栏视觉一致；每个上屏场景最多 1 个按键 hint chip，文案里不再写死 A/B；只读 footer 只负责状态说明。</p>
+      </article>
+
+      <article class="scene-card wide" data-variant="scene-styles">
+        <div class="scene-title"><h3>三档手柄风格：按键标识与输入映射</h3><span>Xbox / Retro / DS</span></div>
+        <div class="style-compare">
+          <div class="style-col keys-ring">
+            <h3>Xbox 模式</h3>
+            <p class="style-desc">RP Duo 内置手柄，系统设为 Xbox 风格。固件已翻转键码，App 不归一化。</p>
+            <div class="hint-row">
+              <span class="hint-item"><span class="key" data-face="confirm" data-pad-fixed="xbox">B</span><span class="hint-label">确认</span></span>
+              <span class="hint-item"><span class="key" data-face="back" data-pad-fixed="xbox">A</span><span class="hint-label">返回</span></span>
+              <span class="hint-item"><span class="key" data-face="action" data-pad-fixed="xbox">Y</span><span class="hint-label">动作</span></span>
+              <span class="hint-item"><span class="key" data-face="unbound" data-pad-fixed="xbox">X</span><span class="hint-label">未绑定</span></span>
+            </div>
+            <div class="style-pos"><span>下 B</span><span>右 A</span><span>左 Y</span><span>上 X</span></div>
+          </div>
+          <div class="style-col keys-ring">
+            <h3>Retro 模式</h3>
+            <p class="style-desc">RP Duo 内置手柄，系统设为 Retro 风格。输入时做 A↔B、X↔Y 归一化；界面仍显示实体印字。</p>
+            <div class="hint-row">
+              <span class="hint-item"><span class="key" data-face="confirm" data-pad-fixed="retro">B</span><span class="hint-label">确认</span></span>
+              <span class="hint-item"><span class="key" data-face="back" data-pad-fixed="retro">A</span><span class="hint-label">返回</span></span>
+              <span class="hint-item"><span class="key" data-face="action" data-pad-fixed="retro">Y</span><span class="hint-label">动作</span></span>
+              <span class="hint-item"><span class="key" data-face="unbound" data-pad-fixed="retro">X</span><span class="hint-label">未绑定</span></span>
+            </div>
+            <div class="style-pos"><span>下 B</span><span>右 A</span><span>左 Y</span><span>上 X</span></div>
+          </div>
+          <div class="style-col keys-ring">
+            <h3>DS 模式 <span class="style-tag">PlayStation</span></h3>
+            <p class="style-desc">外接索尼手柄（DualSense / DualShock）。Android 标准映射，不交换键码；提示显示 ✕/○/□/△。</p>
+            <div class="hint-row">
+              <span class="hint-item"><span class="key" data-face="confirm" data-pad-fixed="ds">✕</span><span class="hint-label">确认</span></span>
+              <span class="hint-item"><span class="key" data-face="back" data-pad-fixed="ds">○</span><span class="hint-label">返回</span></span>
+              <span class="hint-item"><span class="key" data-face="action" data-pad-fixed="ds">□</span><span class="hint-label">动作</span></span>
+              <span class="hint-item"><span class="key" data-face="unbound" data-pad-fixed="ds">△</span><span class="hint-label">未绑定</span></span>
+            </div>
+            <div class="style-pos"><span>下 ✕</span><span>右 ○</span><span>左 □</span><span>上 △</span></div>
+          </div>
+        </div>
+        <p class="scene-note">设备兜底：检测 Sony 手柄（vendor <code>0x054C</code>）时，即使 App 仍选着 Retro，也不做 A↔B 交换；RP Duo 内置手柄是 <code>0x2022 / 0x3002</code> 虚拟设备，只对它应用 Retro 交换。DS 的 L2/R2 若上报为模拟轴，按设备单独兼容；L3/R3 走标准按键。</p>
+      </article>
+
+      <article class="scene-card" data-variant="scene-light">
+        <div class="scene-title"><h3>亮色主题键帽</h3><span>无纯白键帽</span></div>
+        <div class="light-sample">
+          <span class="hint-item"><span class="key" data-face="confirm">B</span><span class="hint-label">确认</span></span>
+          <span class="hint-item"><span class="key" data-face="back">A</span><span class="hint-label">返回</span></span>
+          <span class="hint-item"><span class="key" data-face="action">Y</span><span class="hint-label">刷新</span></span>
+          <span class="hint-item"><span class="key wide">L1</span><span class="key wide">R1</span><span class="hint-label">切标签</span></span>
+          <span class="hint-item"><span class="key wide">START</span><span class="hint-label">设置</span></span>
+        </div>
+        <p class="scene-note">亮色主题下键帽改用 5% 黑填充 + 30% 黑描边、文字用主文本色；不使用纯白填充，避免近距离观看刺眼。顶部切到「浅色」可查看整套场景。</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="spec">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">05 · SPEC & MIGRATION</div>
+        <h2>统一规范与落地清单</h2>
+      </div>
+      <div class="sub">选定样式与布局后按这份清单统一修改；当前预览阶段不改 App 代码、不安装。</div>
+    </div>
+    <div class="spec-grid">
+      <div class="spec-card">
+        <h3>键帽规格</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>位置</th><th>尺寸</th><th>字体 / 描边</th></tr></thead>
+            <tbody>
+              <tr><td>正文 / 浮层</td><td>20dp 圆 · 宽键高 20dp</td><td>11sp / 700 · 1.25dp 描边</td></tr>
+              <tr><td>底栏 DuoModeBar</td><td>16dp 圆 · 宽键高 16dp</td><td>9.5sp / 700 · 1dp 描边</td></tr>
+              <tr><td>上屏</td><td>17–18dp 圆</td><td>9sp / 700 · 1dp 描边</td></tr>
+              <tr><td>键帽与文字</td><td>间距 4–5dp</td><td>提示文字 10–11sp / 500</td></tr>
+              <tr><td>提示组之间</td><td>间距 10–14dp</td><td>1×10dp 分隔线，不用「·」堆叠</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="rule" style="margin-top:8px"><b>深色</b><span>键帽填充白色 7%、描边白色 30%、文字 <code>#F5F5F7</code>；底栏/正文说明文字 <code>#A9A9B4</code>。</span></div>
+        <div class="rule"><b>亮色</b><span>键帽填充黑色 5%、描边黑色 30%、文字 <code>#111115</code>；不出现纯白块。</span></div>
+        <div class="rule"><b>DS 符号</b><span>✕ ○ □ △ 使用 10.5px 内联矢量图形（1.7px 描边），不是字体字符，保证各设备一致。</span></div>
+      </div>
+
+      <div class="spec-card">
+        <h3>放置规则（布局 A）</h3>
+        <ol>
+          <li><b>页面级手柄提示只在底栏出现一次。</b>底栏左侧模式 + 中部页面提示 + 右侧 A 返回 / B 确认；浮层打开时右侧变为 A 关闭。</li>
+          <li><b>页面内删除通用 footer / 小字。</b>播放左栏、直播左栏、动态阅读 footer 与标题栏「A 返回」、设置分类栏底部提示、搜索/下载/消息的「L1/R1 切换」「L2/R2 排序」全部移除。</li>
+          <li><b>浮层只能出现一处提示。</b>由底栏接管（通过 overlay/hintOverride）；无底栏的全屏层（单屏/独立全屏浮层）使用同一个 <code>HintFooter</code> 组件，只渲染一次。</li>
+          <li><b>控件级内联提示允许保留。</b>如「[B] 查看大图」「[Y] 点赞/复制」紧贴对应控件，一个控件组最多一个，不写通用键表。</li>
+          <li><b>上屏每场景只留一个键帽 chip。</b>只读状态 footer 不动，不在 footer 里写按键。</li>
+          <li><b>文案动词统一：</b>确认 / 返回 / 关闭 / 取消；按键由组件渲染，不在字符串里拼 A/B/Y/X。</li>
+          <li><b>肩键命名统一：</b>L1/R1（肩键）+ L2/R2（扳机）；不再混用 LB/RB 与 L1/R1。</li>
+          <li><b>最小字号：</b>底栏 9.5sp、正文 10–11sp、上屏 9sp；不再使用 8sp 作为提示。</li>
+        </ol>
+      </div>
+
+      <div class="spec-card">
+        <h3>三档手柄风格与输入</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>风格</th><th>适用</th><th>输入</th><th>提示</th></tr></thead>
+            <tbody>
+              <tr><td>Xbox</td><td>RP Duo 内置（系统 Xbox）</td><td>不归一化</td><td>B / A / Y / X</td></tr>
+              <tr><td>Retro</td><td>RP Duo 内置（系统 Retro）</td><td>A↔B、X↔Y</td><td>B / A / Y / X（不变）</td></tr>
+              <tr><td>DS</td><td>索尼 DualSense / DualShock</td><td>标准映射，不交换</td><td>✕ / ○ / □ / △</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="rule" style="margin-top:8px"><b>设备兜底</b><span>Sony vendor <code>0x054C</code>：跳过 Retro 归一化；RP Duo 内置 <code>0x2022 / 0x3002</code>：应用所选风格；外接 Xbox <code>0x045E</code>：标准映射。</span></div>
+        <div class="rule"><b>待确认</b><span>DS 按物理位置显示为 ✕ 确认 / ○ 返回；若需要日式 ○ 确认，可后续增加独立开关，不影响本版三档。</span></div>
+        <div class="rule"><b>扳机键</b><span>DS 的 L2/R2 若只上报模拟轴，按设备加窄范围阈值→按住动作；不拦截全局 HAT/D-pad。</span></div>
+      </div>
+
+      <div class="spec-card">
+        <h3>落地改动清单（待确认后执行）</h3>
+        <ol>
+          <li><code>GamepadStyle</code> 增加 <code>DS</code>；新增 <code>GamepadKind</code> 设备识别与按设备归一化（<code>InputRouter</code>）。</li>
+          <li>新增 Compose <code>Keycap</code> / <code>HintItem</code> / <code>HintLine</code> 组件，键帽支持字母与 DS 矢量符号；<code>GamepadLabels</code> 按当前风格返回标签。</li>
+          <li><code>DuoModeBar</code> 改为结构化 hint（页面提示 + 返回/确认），不再拼接字符串；<code>duoPageHint</code> 返回 token 列表。</li>
+          <li>删除重复提示：<code>PlayerConsoleScreen</code> 左栏 footer、<code>LiveConsoleScreen</code> 左栏提示、<code>DynamicScreen</code> 阅读层 footer/标题提示、<code>SettingsScreen</code> 侧栏提示、<code>DownloadsScreen</code> / <code>MessageScreen</code> / <code>SearchScreen</code> chip 行提示。</li>
+          <li>浮层提示收口：<code>DuoChoice</code>、<code>PgcIndex</code> 筛选、<code>PlayerConsoleScreen</code> 播放设置、<code>LiveConsoleScreen</code> 直播设置、<code>UpdateOverlay</code>、图片查看器只保留一处（底栏接管或统一的 <code>HintFooter</code>）。</li>
+          <li>上屏 <code>TopScreen</code> 三处键帽改用 <code>Keycap</code>；ambient/preview 的 actionHint 结构化，不再写死字母。</li>
+          <li>肩键文案统一为 L1/R1 + L2/R2；全量搜索并删除剩余的 LB/RB、8sp 提示。</li>
+          <li>回归：三档风格切换、DS 符号、Sony 设备跳过归一化、底栏宽度/截断、亮暗主题、全部页面 + 上屏 + 浮层。Sony 真机测试需要 DualSense/DS4。</li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <div class="sec-head" style="margin-bottom:6px">
+        <div>
+          <div class="kicker">DECISION</div>
+          <h2 style="font-size:17px">需要你选两项</h2>
+        </div>
+      </div>
+      <div class="rule"><b>键帽样式</b><span><b>A</b> 圆形描边（推荐，用户想法） · <b>B</b> 实心圆角键帽 · <b>C</b> 轻量胶囊描边。</span></div>
+      <div class="rule"><b>布局</b><span><b>A</b> 单一全局底栏（推荐，删除所有重复页内提示） · <b>B</b> 极简底栏 + 就近上下文提示。</span></div>
+      <div class="rule"><b>选定后</b><span>我会统一改 App 代码、跑单测与模拟器回归，再做三档手柄风格 + DS 设备检测 + 上屏/下屏/浮层全套联动；确认前不改代码、不安装。</span></div>
+    </div>
+
+    <p class="foot-note">
+      预览文件：<code>docs/ui/mockups/gamepad-hints.html</code>（仅设计评审稿）。相关代码位置：<code>ui/duo/DuoFocus.kt</code>（DuoModeBar）、<code>MainActivity.kt</code>（duoPageHint）、<code>ui/player/PlayerConsoleScreen.kt</code>、<code>ui/live/LiveConsoleScreen.kt</code>、<code>ui/dynamic/DynamicScreen.kt</code>、<code>ui/settings/SettingsScreen.kt</code>、<code>ui/common/DuoChoice.kt</code>、<code>ui/top/TopScreen.kt</code>、<code>data/local/GamepadPreference.kt</code>、<code>duo/InputRouter.kt</code>。
+    </p>
+  </section>
+</div>
+<script>
+(function () {
+  var padLetters = {
+    xbox: { confirm: 'B', back: 'A', action: 'Y', unbound: 'X' },
+    retro: { confirm: 'B', back: 'A', action: 'Y', unbound: 'X' },
+    ds: { confirm: 'cross', back: 'circle', action: 'square', unbound: 'triangle' }
+  };
+  var padNames = { xbox: 'Xbox 模式', retro: 'Retro 模式', ds: 'DS 模式（索尼手柄）' };
+  var glyphNames = { confirm: '✕ 确认', back: '○ 返回', action: '□ 动作', unbound: '△ 未绑定' };
+  var glyphs = {
+    cross: '<svg class="ps" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    circle: '<svg class="ps" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="4.7"/></svg>',
+    square: '<svg class="ps" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.6" y="3.6" width="8.8" height="8.8" rx=".8"/></svg>',
+    triangle: '<svg class="ps" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.4l5 8.8H3z"/></svg>'
+  };
+  var currentPad = 'xbox';
+
+  function updateFaces() {
+    document.querySelectorAll('[data-face]').forEach(function (el) {
+      var kind = el.getAttribute('data-face');
+      var pad = el.getAttribute('data-pad-fixed') || currentPad;
+      var value = padLetters[pad][kind];
+      if (pad === 'ds') {
+        el.innerHTML = glyphs[value];
+        el.setAttribute('aria-label', glyphNames[kind]);
+      } else {
+        el.textContent = value;
+        el.setAttribute('aria-label', value);
+      }
+    });
+    document.querySelectorAll('[data-pad-value]').forEach(function (el) {
+      el.textContent = padNames[currentPad];
+    });
+  }
+
+  document.querySelectorAll('[data-theme]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var theme = btn.getAttribute('data-theme');
+      document.body.classList.toggle('light', theme === 'light');
+      document.querySelectorAll('[data-theme]').forEach(function (b) {
+        b.setAttribute('aria-pressed', b.getAttribute('data-theme') === theme ? 'true' : 'false');
+      });
+    });
+  });
+
+  document.querySelectorAll('[data-pad]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      currentPad = btn.getAttribute('data-pad');
+      document.querySelectorAll('[data-pad]').forEach(function (b) {
+        b.setAttribute('aria-pressed', b.getAttribute('data-pad') === currentPad ? 'true' : 'false');
+      });
+      updateFaces();
+    });
+  });
+
+  document.querySelectorAll('[data-keycap]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var style = btn.getAttribute('data-keycap');
+      document.body.classList.remove('keys-ring', 'keys-solid', 'keys-pill');
+      document.body.classList.add('keys-' + style);
+      document.querySelectorAll('[data-keycap]').forEach(function (b) {
+        b.setAttribute('aria-pressed', b.getAttribute('data-keycap') === style ? 'true' : 'false');
+      });
+    });
+  });
+
+  updateFaces();
+})();
+</script>
+</body>
+</html>

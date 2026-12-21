@@ -2,7 +2,10 @@
 
 package cn.xfangfang.biliduo.ui.duo
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,7 +46,6 @@ import cn.xfangfang.biliduo.ui.theme.DuoTheme
 import cn.xfangfang.biliduo.ui.common.DuoLogo
 import cn.xfangfang.biliduo.ui.navigation.Screen
 import cn.xfangfang.biliduo.ui.navigation.railItems
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val RailBg: Color @Composable get() = DuoTheme.colors.surface2
@@ -75,6 +78,13 @@ class DuoRailFocusState {
     }
 
     fun beginNavigation(route: String) {
+        // Secondary pages (settings, history, ...) keep the rail visible but
+        // have no selected rail item. Locking focus there used to leave the
+        // gate stuck when the route was not in railItems.
+        if (railItems.none { it.route == route }) {
+            release()
+            return
+        }
         pendingRoute = route
         locked = true
         DuoPageFocusGate.railLocked = true
@@ -121,12 +131,21 @@ fun DuoRail(
         val pending = focusState.pendingRoute ?: return@LaunchedEffect
         if (!focusState.locked || pending != currentRoute) return@LaunchedEffect
         val index = railItems.indexOfFirst { it.route == currentRoute }
-        if (index < 0) return@LaunchedEffect
+        if (index < 0) {
+            // Route left the rail; never keep the lock/pending marker stuck.
+            focusState.consume(pending)
+            focusState.release()
+            return@LaunchedEffect
+        }
         // Let NavHost compose the destination first, then take focus back from
-        // any initial-content request.
-        delay(16)
+        // any initial-content request. Frame-based instead of an arbitrary
+        // 16ms sleep keeps the ring immediate on fast devices.
+        withFrameNanos { }
         if (focusState.locked && focusState.pendingRoute == pending) {
-            runCatching { itemFocuses[index].requestFocus() }
+            if (runCatching { itemFocuses[index].requestFocus() }.isFailure) {
+                withFrameNanos { }
+                runCatching { itemFocuses[index].requestFocus() }
+            }
             focusState.consume(pending)
         }
     }
@@ -145,6 +164,17 @@ fun DuoRail(
         )
         railItems.forEachIndexed { index, screen ->
             val selected = currentRoute == screen.route
+            val pressSource = remember { MutableInteractionSource() }
+            val itemColor by animateColorAsState(
+                targetValue = if (selected) RailPink else RailText,
+                animationSpec = tween(DuoMotion.STATE_MS),
+                label = "railItemColor",
+            )
+            val itemBg by animateColorAsState(
+                targetValue = if (selected) DuoTheme.colors.selectionFill else Color.Transparent,
+                animationSpec = tween(DuoMotion.STATE_MS),
+                label = "railItemBg",
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -167,11 +197,10 @@ fun DuoRail(
                         }
                     }
                     .duoFocusRing(RoundedCornerShape(8.dp))
+                    .duoPressEffect(pressSource)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(
-                        if (selected) DuoTheme.colors.selectionFill else Color.Transparent
-                    )
-                    .duoClickable {
+                    .background(itemBg)
+                    .duoClickable(enabled = true, interactionSource = pressSource) {
                         // Touch/click does not move focus on its own. Focus the
                         // tapped rail item first so the ring never lags on the
                         // previously selected item while the page transitions.
@@ -185,13 +214,13 @@ fun DuoRail(
                 Icon(
                     imageVector = screen.icon,
                     contentDescription = screen.label,
-                    tint = if (selected) RailPink else RailText,
+                    tint = itemColor,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = screen.label,
-                    color = if (selected) RailPink else RailText,
+                    color = itemColor,
                     fontSize = 9.sp,
                 )
             }

@@ -1,0 +1,1714 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bili-Duo · 焦点与选中指示器统一设计评审</title>
+<style>
+  :root {
+    --bg: #0b0b0e;
+    --bg-soft: #101014;
+    --panel: #141418;
+    --panel-2: #1c1c22;
+    --panel-3: #26262e;
+    --panel-4: #32323c;
+    --line: #2e2e38;
+    --line-strong: #42424e;
+    --text: #f5f5f7;
+    --text-2: #a9a9b4;
+    --text-3: #73737f;
+    --pink: #fb7299;
+    --pink-ink: #b02a5b;
+    --on-pink: #1a0710;
+    --blue: #00a1d6;
+    --green: #4cc38a;
+    --amber: #f5a524;
+    --red: #f2555a;
+    --ring: #f5f5f7;
+    --ring-halo: rgba(0, 0, 0, .58);
+    --scrim: rgba(0, 0, 0, .58);
+    --key-bg: rgba(255, 255, 255, .07);
+    --key-border: rgba(255, 255, 255, .30);
+    --dur-focus: 120ms;
+    --dur-state: 160ms;
+    --dur-page: 180ms;
+    --ease-standard: cubic-bezier(.4, 0, .2, 1);
+  }
+  body.light {
+    --bg: #e2e3e8;
+    --bg-soft: #eaebf0;
+    --panel: #f3f4f7;
+    --panel-2: #eaebf0;
+    --panel-3: #d8dae1;
+    --panel-4: #c8cad3;
+    --line: #cfd0d8;
+    --line-strong: #acaeba;
+    --text: #111115;
+    --text-2: #383842;
+    --text-3: #53535e;
+    --pink: #fb7299;
+    --pink-ink: #b02a5b;
+    --on-pink: #ffffff;
+    --blue: #006e9c;
+    --green: #237a57;
+    --amber: #8a5a00;
+    --red: #c0353b;
+    --ring: #1b1b20;
+    --ring-halo: rgba(255, 255, 255, .92);
+    --scrim: rgba(0, 0, 0, .42);
+    --key-bg: rgba(17, 17, 21, .05);
+    --key-border: rgba(17, 17, 21, .30);
+  }
+  * { box-sizing: border-box; }
+  html, body { overflow-x: hidden; }
+  html { background: var(--bg); }
+  body {
+    margin: 0; min-height: 100vh; color: var(--text); background:
+      radial-gradient(900px 420px at 12% -8%, rgba(251, 114, 153, .14), transparent 60%),
+      radial-gradient(820px 420px at 92% 2%, rgba(0, 161, 214, .10), transparent 62%),
+      var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    line-height: 1.5; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { width: min(1360px, calc(100% - 36px)); margin: 0 auto; padding: 26px 0 60px; }
+  h1, h2, h3, p { margin: 0; }
+  h2 { font-size: 21px; letter-spacing: -.01em; }
+  h3 { font-size: 15px; }
+  code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10.5px; color: var(--text-2); background: rgba(255,255,255,.05); border-radius: 4px; padding: 1px 4px; }
+  body.light code { background: rgba(17,17,21,.05); }
+  .ico { width: 14px; height: 14px; display: inline-block; vertical-align: -2px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .ico.lg { width: 18px; height: 18px; }
+  .svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+  /* Hero */
+  .hero { position: relative; border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(180deg, rgba(28,28,34,.86), rgba(20,20,24,.94)); padding: 24px 26px 20px; overflow: hidden; }
+  body.light .hero { background: linear-gradient(180deg, rgba(243,244,247,.96), rgba(234,235,240,.96)); }
+  .hero::before { content: ""; position: absolute; inset: 0; background-image: linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px); background-size: 44px 44px; mask-image: linear-gradient(180deg, rgba(0,0,0,.7), transparent 78%); pointer-events: none; }
+  .hero > * { position: relative; }
+  .eyebrow { font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--pink); font-weight: 700; }
+  .hero h1 { margin-top: 7px; font-size: clamp(24px, 3.4vw, 34px); line-height: 1.15; letter-spacing: -.02em; }
+  .hero .lede { margin-top: 10px; max-width: 900px; color: var(--text-2); font-size: 13px; line-height: 1.7; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.03); color: var(--text-2); font-size: 11px; white-space: nowrap; }
+  body.light .pill { background: rgba(17,17,21,.03); }
+  .pill.warn { color: var(--amber); border-color: rgba(245,165,36,.34); background: rgba(245,165,36,.08); }
+  .pill.pink { color: var(--pink); border-color: rgba(251,114,153,.32); background: rgba(251,114,153,.09); }
+  .controls { display: flex; flex-wrap: wrap; gap: 18px 26px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); align-items: flex-end; }
+  .control-group { display: flex; flex-direction: column; gap: 6px; }
+  .control-label { font-size: 10px; letter-spacing: .08em; color: var(--text-3); text-transform: uppercase; }
+  .seg { display: inline-flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 2px; }
+  .seg button { appearance: none; border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; padding: 5px 11px; border-radius: 6px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--panel-4); color: var(--text); }
+  .seg button:focus-visible { outline: 2px solid var(--pink); outline-offset: 1px; }
+  .control-note { font-size: 11px; color: var(--text-3); align-self: center; max-width: 460px; }
+
+  /* Sections */
+  section { margin-top: 30px; }
+  .sec-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+  .sec-head .kicker { font-size: 10px; letter-spacing: .14em; color: var(--pink); font-weight: 700; text-transform: uppercase; }
+  .sec-head .sub { color: var(--text-3); font-size: 12px; max-width: 620px; text-align: right; }
+  .panel { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 16px; }
+  .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .three-col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .stat-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .stat { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 13px 14px; }
+  .stat b { display: block; font-size: 21px; letter-spacing: -.02em; line-height: 1.2; }
+  .stat span { display: block; margin-top: 4px; font-size: 11px; color: var(--text-3); line-height: 1.45; }
+  .issue-card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 14px 15px; display: flex; flex-direction: column; gap: 8px; }
+  .issue-card h3 { display: flex; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap; }
+  .tag { display: inline-flex; align-items: center; height: 19px; padding: 0 7px; border-radius: 999px; font-size: 9.5px; font-weight: 600; color: var(--pink); border: 1px solid rgba(251,114,153,.32); background: rgba(251,114,153,.08); white-space: nowrap; }
+  .tag.warn { color: var(--amber); border-color: rgba(245,165,36,.32); background: rgba(245,165,36,.08); }
+  .tag.ok { color: var(--green); border-color: rgba(76,195,138,.32); background: rgba(76,195,138,.08); }
+  .issue-card p, .issue-card li { color: var(--text-2); font-size: 12px; line-height: 1.7; }
+  .issue-card ul { margin: 0; padding-left: 17px; }
+  .issue-card li::marker { color: var(--pink); }
+  .issue-card .ex { border-left: 2px solid var(--line-strong); padding-left: 9px; color: var(--text-3); font-size: 11px; line-height: 1.65; }
+  .issue-card .ex b { color: var(--text-2); font-weight: 550; }
+
+  /* Semantics */
+  .sem-card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 15px; display: flex; flex-direction: column; gap: 11px; }
+  .sem-card h3 { display: flex; justify-content: space-between; align-items: center; }
+  .sem-card h3 small { color: var(--text-3); font-weight: 400; font-size: 10px; }
+  .sem-stage { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; align-items: center; gap: 12px; min-height: 72px; }
+  .sem-card p { color: var(--text-2); font-size: 11.5px; line-height: 1.65; }
+  .fake-tab { position: relative; font-size: 12px; color: var(--text-2); font-weight: 550; padding: 2px 2px 7px; }
+  .fake-tab.on { color: var(--pink); font-weight: 650; }
+  .fake-tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--pink); }
+  .fake-chip { height: 25px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--text-2); display: inline-flex; align-items: center; font-size: 11px; font-weight: 550; }
+  .fake-chip.on { color: var(--pink); border-color: rgba(251,114,153,.6); background: rgba(251,114,153,.12); }
+  .fake-rail { width: 48px; height: 52px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--text-2); font-size: 8px; position: relative; }
+  .fake-rail.on { color: var(--pink); background: rgba(251,114,153,.08); }
+  .fake-rail.on::before { content: ""; position: absolute; left: 3px; top: 12px; bottom: 12px; width: 2.5px; border-radius: 2px; background: var(--pink); }
+  .fake-btn { height: 34px; padding: 0 16px; border-radius: 9px; background: var(--pink); color: var(--on-pink); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; transform: scale(.96); }
+  body.light .fake-btn { color: #fff; }
+  .focus-sample { position: relative; }
+  .focus-sample::after { content: ""; position: absolute; inset: -4px; border-radius: 10px; border: 1.5px solid var(--ring); box-shadow: 0 0 0 3.5px var(--ring-halo); pointer-events: none; }
+  .focus-sample .fake-btn { transform: scale(1); }
+
+  /* Rules table */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  th, td { text-align: left; padding: 8px 9px; border-top: 1px solid var(--line); vertical-align: top; }
+  thead th { border-top: 0; color: var(--text-3); font-weight: 600; font-size: 10px; letter-spacing: .05em; text-transform: uppercase; }
+  tbody td { color: var(--text-2); line-height: 1.55; }
+  tbody td:first-child { color: var(--text); font-weight: 600; white-space: nowrap; }
+  tbody tr:hover { background: rgba(255,255,255,.02); }
+  body.light tbody tr:hover { background: rgba(17,17,21,.025); }
+  .rule-group-title { margin: 16px 0 6px; font-size: 12px; font-weight: 650; color: var(--text); display: flex; align-items: center; gap: 7px; }
+  .rule-group-title:first-child { margin-top: 0; }
+  .rule-group-title::before { content: ""; width: 3px; height: 12px; border-radius: 2px; background: var(--pink); }
+  .target { color: var(--text); font-weight: 550; }
+  .no { color: var(--red); }
+  .yes { color: var(--green); }
+
+  /* Visual states */
+  .state-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .state-card { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 15px; display: flex; flex-direction: column; gap: 11px; }
+  .state-card h3 { display: flex; align-items: center; gap: 7px; }
+  .state-stage { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .state-card ul { margin: 0; padding-left: 17px; color: var(--text-2); font-size: 11.5px; line-height: 1.7; }
+  .state-card li::marker { color: var(--pink); }
+  .rail-demo { display: flex; gap: 10px; align-items: center; }
+  .tab-demo-row { position: relative; display: flex; gap: 16px; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 7px; }
+  .tab-demo-row .ind { position: absolute; bottom: -1px; height: 2px; border-radius: 2px; background: var(--pink); transition: left var(--dur-page) var(--ease-standard), width var(--dur-page) var(--ease-standard); }
+  .ring-card { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 10px 12px; font-size: 11.5px; position: relative; }
+  .ring-card::after { content: ""; position: absolute; inset: -4px; border-radius: 13px; border: 1.5px solid var(--ring); box-shadow: 0 0 0 3.5px var(--ring-halo); animation: ringIn var(--dur-focus) var(--ease-standard); }
+  @keyframes ringIn { from { opacity: 0; transform: scale(.965); } to { opacity: 1; transform: scale(1); } }
+  .ring-card.plain::after { display: none; }
+  .press-card { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 10px 12px; font-size: 11.5px; transform: scale(.97); }
+  .keycap { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 50%; border: 1.25px solid var(--key-border); background: var(--key-bg); font-size: 11px; font-weight: 700; line-height: 1; }
+  .keycap.wide { min-width: 26px; padding: 0 6px; border-radius: 7px; font-size: 9.5px; }
+  .hint-line { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-2); }
+  .hint-line .ksep { width: 1px; height: 10px; background: var(--line-strong); margin: 0 7px; }
+  .btn { appearance: none; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; font-size: 12px; font-weight: 550; padding: 7px 12px; border-radius: 9px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .btn.pink { background: var(--pink); border-color: transparent; color: var(--on-pink); }
+  body.light .btn.pink { color: #fff; }
+  .btn.small { font-size: 10.5px; padding: 5px 9px; }
+  .btn:focus-visible { outline: 2px solid var(--pink); outline-offset: 1px; }
+
+  /* Simulator */
+  .sim-grid { display: grid; grid-template-columns: 640px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .sim-device-col { display: flex; flex-direction: column; gap: 12px; }
+  .sim-top {
+    width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; border: 1px solid var(--line-strong); background: #08080a; color: #f5f5f7; position: relative; overflow: hidden;
+  }
+  .sim-top .bg { position: absolute; inset: 0; background: radial-gradient(55% 80% at 18% 10%, rgba(251,114,153,.2), transparent 70%), radial-gradient(55% 70% at 88% 82%, rgba(0,161,214,.16), transparent 70%), linear-gradient(135deg,#14141a,#0b0b0e); }
+  .sim-top .inner { position: relative; z-index: 1; height: 100%; padding: 18px 20px 12px; display: flex; flex-direction: column; justify-content: space-between; }
+  .sim-top .th { display: flex; justify-content: space-between; font-size: 7.5px; letter-spacing: .12em; color: #8f8f9c; }
+  .sim-top .th b { color: #f5f5f7; letter-spacing: .02em; font-size: 10px; font-weight: 650; }
+  .sim-top .tk { font-size: 8px; letter-spacing: .1em; color: #fb7299; font-weight: 650; }
+  .sim-top .tt { font-size: 22px; line-height: 1.2; font-weight: 700; margin-top: 5px; }
+  .sim-top .td { font-size: 9.5px; line-height: 1.6; color: #a9a9b4; max-width: 420px; margin-top: 5px; }
+  .sim-top .tf { display: flex; gap: 8px; align-items: center; font-size: 7.5px; color: #7c7c88; }
+  .sim-top .tf .rule { width: 20px; height: 1px; background: rgba(255,255,255,.16); }
+
+  .sim-screen {
+    width: 100%; aspect-ratio: 4 / 3; border: 1px solid var(--line-strong); border-radius: 12px; overflow: hidden; background: var(--bg); position: relative; display: flex; flex-direction: column; box-shadow: 0 14px 34px rgba(0,0,0,.35);
+  }
+  body.light .sim-screen { box-shadow: 0 12px 30px rgba(40,40,55,.12); }
+  .sim-screen .body-row { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
+  .sim-rail { width: 64px; flex: 0 0 64px; border-right: 1px solid var(--line); background: var(--panel-2); padding: 10px 7px; display: flex; flex-direction: column; gap: 6px; align-items: center; transition: width var(--dur-page) var(--ease-standard), flex-basis var(--dur-page) var(--ease-standard), opacity var(--dur-page) var(--ease-standard); overflow: hidden; }
+  .sim-screen.immersive .sim-rail { width: 0; flex-basis: 0; opacity: 0; border-right-color: transparent; }
+  .sim-rail .logo { width: 30px; height: 30px; border-radius: 9px; background: var(--panel-3); border: 1px solid var(--line); display: grid; place-items: center; color: var(--pink); margin-bottom: 2px; flex: 0 0 auto; }
+  .sim-rail .ri { width: 48px; height: 44px; flex: 0 0 44px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--text-2); font-size: 8px; cursor: pointer; position: relative; border: 1px solid transparent; transition: background-color var(--dur-state) var(--ease-standard), color var(--dur-state) var(--ease-standard); }
+  .sim-rail .ri .ico { width: 15px; height: 15px; }
+  .sim-rail .ri.selected { color: var(--pink); background: rgba(251,114,153,.08); }
+  .sim-rail .ri.selected::before { content: ""; position: absolute; left: 3px; top: 10px; bottom: 10px; width: 2.5px; border-radius: 2px; background: var(--pink); }
+  .sim-main { flex: 1; min-width: 0; position: relative; }
+  .sim-page { position: absolute; inset: 0; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px; opacity: 0; pointer-events: none; }
+  .sim-page.active { opacity: 1; pointer-events: auto; }
+  .sim-page.anim-rail { animation: simPageRail var(--dur-page) var(--ease-standard); }
+  .sim-page.anim-push { animation: simPagePush 200ms var(--ease-standard); }
+  .sim-page.anim-pop { animation: simPagePop var(--dur-page) var(--ease-standard); }
+  @keyframes simPageRail { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes simPagePush { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: translateX(0); } }
+  @keyframes simPagePop { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: translateX(0); } }
+  .sim-bar { height: 30px; flex: 0 0 30px; background: var(--panel); border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; padding: 0 10px; font-size: 9px; color: var(--text-3); gap: 8px; white-space: nowrap; }
+  .sim-bar .ml { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
+  .sim-bar .md { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); transition: background-color var(--dur-state) var(--ease-standard); }
+  .sim-bar .pg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; color: var(--text-3); }
+  .sim-bar .br { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
+  .sim-bar .keycap { min-width: 16px; height: 16px; font-size: 8.5px; border-width: 1px; }
+  .sim-bar .keycap.wide { min-width: 21px; padding: 0 4px; font-size: 8px; }
+
+  .sp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto; }
+  .sp-head .tt { font-size: 12px; font-weight: 650; }
+  .sp-head .actions { display: flex; gap: 5px; color: var(--text-3); }
+  .sp-tabrow { display: flex; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 5px; position: relative; flex: 0 0 auto; }
+  .sp-tab { font-size: 10px; color: var(--text-3); cursor: pointer; position: relative; padding-bottom: 5px; margin-bottom: -6px; transition: color var(--dur-state) var(--ease-standard); }
+  .sp-tab.on { color: var(--pink); font-weight: 650; }
+  .sp-ind { position: absolute; bottom: -1px; height: 2px; border-radius: 1px; background: var(--pink); transition: left var(--dur-page) var(--ease-standard), width var(--dur-page) var(--ease-standard); }
+  .sp-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+  .sp-chip { height: 21px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--text-2); display: inline-flex; align-items: center; gap: 4px; font-size: 8.5px; cursor: pointer; transition: color var(--dur-state) var(--ease-standard), border-color var(--dur-state) var(--ease-standard), background-color var(--dur-state) var(--ease-standard); }
+  .sp-chip.on { color: var(--pink); border-color: rgba(251,114,153,.55); background: rgba(251,114,153,.12); }
+  .sp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; overflow: hidden; }
+  .sp-card { border: 1px solid var(--line); border-radius: 7px; background: var(--panel); overflow: hidden; cursor: pointer; transition: background-color var(--dur-state) var(--ease-standard); }
+  .sp-card .thumb { height: 62px; background: linear-gradient(135deg,#262832,#1b1c24); position: relative; }
+  .sp-card .thumb::after { content: ""; position: absolute; inset: 0; background: radial-gradient(60% 70% at 25% 20%, rgba(251,114,153,.22), transparent 70%), radial-gradient(60% 70% at 85% 85%, rgba(0,161,214,.18), transparent 70%); }
+  .sp-card .m { padding: 5px 6px 6px; font-size: 8px; color: var(--text-2); line-height: 1.35; }
+  .sp-list { display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+  .sp-row { display: flex; gap: 7px; align-items: center; border: 1px solid var(--line); background: var(--panel); border-radius: 7px; padding: 6px; cursor: pointer; }
+  .sp-row .thumb { width: 62px; height: 35px; border-radius: 5px; background: linear-gradient(135deg,#262832,#1b1c24); flex: 0 0 auto; }
+  .sp-row .txt { font-size: 8.5px; color: var(--text-2); line-height: 1.4; }
+  .sp-row .txt b { display: block; color: var(--text); font-size: 9px; font-weight: 550; }
+  .sp-search-row { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
+  .sp-searchbox { flex: 1; height: 26px; border-radius: 7px; background: var(--panel-2); border: 1px solid var(--line); display: flex; align-items: center; gap: 5px; padding: 0 8px; font-size: 9px; color: var(--text-3); }
+  .sp-back { width: 26px; height: 26px; border-radius: 7px; background: var(--panel-2); border: 1px solid var(--line); display: grid; place-items: center; color: var(--text-2); flex: 0 0 auto; cursor: pointer; }
+  .sp-profile-top { display: flex; align-items: center; gap: 8px; padding: 2px 2px 6px; }
+  .sp-avatar { width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg,#3a3f52,#252834); border: 1px solid var(--line); flex: 0 0 auto; }
+  .sp-menu { display: flex; flex-direction: column; gap: 0; overflow: hidden; }
+  .sp-menu-row { display: flex; align-items: center; gap: 7px; height: 27px; padding: 0 6px; border-top: 1px solid var(--line); font-size: 9px; color: var(--text-2); cursor: pointer; }
+  .sp-menu-row:first-child { border-top: 0; }
+  .sp-menu-row .chev { margin-left: auto; color: var(--text-3); }
+  .sp-settings { display: flex; flex: 1; min-height: 0; gap: 0; margin: -11px -12px; }
+  .sp-cats { width: 94px; flex: 0 0 94px; border-right: 1px solid var(--line); padding: 10px 6px; display: flex; flex-direction: column; gap: 3px; }
+  .sp-cat { height: 25px; border-radius: 6px; display: flex; align-items: center; padding: 0 8px; font-size: 9px; color: var(--text-2); cursor: pointer; position: relative; transition: background-color var(--dur-state) var(--ease-standard), color var(--dur-state) var(--ease-standard); }
+  .sp-cat.on { color: var(--pink); background: rgba(251,114,153,.08); }
+  .sp-cat.on::before { content: ""; position: absolute; left: 2px; top: 7px; bottom: 7px; width: 2px; border-radius: 2px; background: var(--pink); }
+  .sp-set-main { flex: 1; padding: 10px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .sp-set-row { height: 28px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 9px; color: var(--text-2); cursor: pointer; }
+  .sp-set-row b { color: var(--text); font-weight: 550; }
+  .sp-set-row .val { color: var(--pink); font-size: 8.5px; }
+  .sp-player { display: flex; flex: 1; gap: 0; margin: -11px -12px; min-height: 0; }
+  .sp-pl { width: 272px; flex: 0 0 272px; border-right: 1px solid var(--line); padding: 11px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+  .sp-pr { flex: 1; padding: 10px 11px; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+  .sp-title { display: flex; gap: 6px; align-items: flex-start; font-size: 11px; font-weight: 650; line-height: 1.3; }
+  .sp-round { width: 30px; height: 30px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line); display: inline-grid; place-items: center; color: var(--text-2); cursor: pointer; }
+  .sp-round.big { width: 36px; height: 36px; background: var(--pink); border-color: transparent; color: var(--on-pink); }
+  body.light .sp-round.big { color: #fff; }
+  .sp-progress { height: 4px; border-radius: 2px; background: var(--panel-3); position: relative; }
+  .sp-progress i { position: absolute; left: 0; top: 0; bottom: 0; width: 23%; background: var(--pink); border-radius: 2px; }
+  .sp-input { height: 24px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); display: flex; align-items: center; gap: 5px; padding: 0 8px; font-size: 8.5px; color: var(--text-3); cursor: pointer; }
+  .sp-gear-row { display: flex; gap: 5px; align-items: center; }
+  .sp-chipbtn { height: 22px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel-2); display: inline-flex; align-items: center; gap: 4px; font-size: 8.5px; color: var(--text-2); cursor: pointer; }
+  .sp-chipbtn.on { border-color: rgba(251,114,153,.45); color: var(--pink); background: rgba(251,114,153,.08); }
+  .sp-tabpane { font-size: 9px; color: var(--text-2); line-height: 1.55; }
+
+  .sim-overlay { position: absolute; inset: 0; z-index: 30; display: none; }
+  .sim-overlay.on { display: block; }
+  .sim-scrim { position: absolute; inset: 0; background: var(--scrim); animation: simFade var(--dur-state) var(--ease-standard); }
+  @keyframes simFade { from { opacity: 0; } to { opacity: 1; } }
+  .sim-card { position: absolute; left: 50%; top: 50%; width: 260px; max-width: calc(100% - 30px); border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line-strong); padding: 11px 12px; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 6px; animation: simDialogIn var(--dur-state) var(--ease-standard); }
+  @keyframes simDialogIn { from { opacity: 0; transform: translate(-50%, -50%) scale(.96); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+  .sim-card .ct { font-size: 12px; font-weight: 650; margin-bottom: 2px; }
+  .sim-ov-row { height: 27px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 9.5px; color: var(--text-2); cursor: pointer; }
+  .sim-ov-row b { color: var(--text); font-weight: 550; }
+  .sim-ov-row span { color: var(--pink); }
+  .sim-reader-layer { position: absolute; inset: 0; z-index: 20; background: var(--bg); display: none; flex-direction: column; padding: 11px 12px; gap: 8px; }
+  .sim-reader-layer.on { display: flex; animation: simPagePush 200ms var(--ease-standard); }
+  .sim-ring { position: absolute; z-index: 50; pointer-events: none; border-radius: 8px; border: 1.5px solid var(--ring); box-shadow: 0 0 0 3.5px var(--ring-halo); opacity: 0; }
+  .sim-ring.show { animation: simRingIn var(--dur-focus) var(--ease-standard) forwards; }
+  @keyframes simRingIn { from { opacity: 0; transform: scale(.965); } to { opacity: 1; transform: scale(1); } }
+  body.reduce-motion .sim-ring.show { animation: none; opacity: 1; }
+
+  .sim-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .sim-ops { display: flex; flex-direction: column; gap: 9px; }
+  .ops-group { border: 1px solid var(--line); border-radius: 11px; background: var(--panel); padding: 10px 11px; display: flex; flex-direction: column; gap: 7px; }
+  .ops-group .gtitle { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); font-weight: 650; }
+  .ops-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sim-now { border: 1px solid rgba(251,114,153,.36); border-radius: 11px; background: rgba(251,114,153,.06); padding: 11px 12px; display: flex; flex-direction: column; gap: 5px; }
+  .sim-now .label { font-size: 10px; color: var(--pink); font-weight: 650; letter-spacing: .06em; }
+  .sim-now .val { font-size: 12px; color: var(--text); font-weight: 600; line-height: 1.5; }
+  .sim-now .why { font-size: 11px; color: var(--text-2); line-height: 1.65; }
+  .sim-log { border: 1px solid var(--line); border-radius: 11px; background: var(--panel); padding: 10px 11px; display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+  .sim-log .gtitle { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); font-weight: 650; }
+  .sim-log .entry { border-top: 1px solid var(--line); padding-top: 6px; font-size: 10.5px; color: var(--text-2); line-height: 1.55; }
+  .sim-log .entry:first-of-type { border-top: 0; padding-top: 0; }
+  .sim-log .entry b { color: var(--text); font-weight: 600; }
+  .sim-log .entry .r { color: var(--pink); }
+
+  .state-visual-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .visual-card { border: 1px solid var(--line); border-radius: 12px; background: var(--bg-soft); padding: 13px; display: flex; flex-direction: column; gap: 9px; align-items: flex-start; }
+  .visual-card .cap { font-size: 10.5px; color: var(--text-3); line-height: 1.55; }
+  .visual-card .cap b { color: var(--text); font-weight: 600; }
+
+  @media (max-width: 1120px) {
+    .sim-grid { grid-template-columns: 1fr; }
+    .sim-device-col { max-width: 640px; margin: 0 auto; width: 100%; }
+    .three-col, .state-visual-grid { grid-template-columns: 1fr; }
+    .two-col, .state-grid { grid-template-columns: 1fr; }
+    .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 720px) {
+    .wrap { width: calc(100% - 20px); padding-top: 14px; }
+    .hero { padding: 18px 16px; }
+    .sec-head { flex-direction: column; align-items: flex-start; }
+    .sec-head .sub { text-align: left; }
+    .sim-screen, .sim-top { min-width: 560px; }
+    .sim-device-col { overflow-x: auto; }
+    .stat-row { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<svg class="svg-defs" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5v8.5h-5v-5H9v5H4z"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l4 4"/></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c.7-4 3.4-5.6 7-5.6s6.3 1.6 7 5.6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.2"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M18 6l-1.6 1.6M7.6 16.4L6 18"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.9 2.6L8.2 13.3 4.2 9.6 9.6 9z"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  </defs>
+</svg>
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow">BILI-DUO · FOCUS &amp; SELECTION</div>
+    <h1>焦点与选中指示器：统一行为设计</h1>
+    <p class="lede">
+      目前同一个页面切换/标签切换/返回操作，焦点环的最终位置会因页面和历史状态而不同。本方案把
+      <strong>选中（状态）</strong>、<strong>焦点（唯一光标）</strong>、<strong>按下（瞬时反馈）</strong>三层语义拆开，
+      按「页面结构 × 手柄操作」定义唯一规则，并提供下方可操作的模拟器验证每一类操作的最终落点。
+    </p>
+    <div class="meta-row">
+      <span class="pill warn">预览稿 · 尚未改动 App 代码 / 未安装</span>
+      <span class="pill">配套：键帽 A 圆形描边 + 布局 A 单一全局底栏</span>
+      <span class="pill pink">唯一焦点环 · 不抢输入 · 不靠延迟碰运气</span>
+      <span class="pill">覆盖：下屏全页面 + 上屏只读场景 + 单屏触摸</span>
+    </div>
+    <div class="controls">
+      <div class="control-group">
+        <span class="control-label">主题</span>
+        <div class="seg" role="group" aria-label="主题">
+          <button type="button" data-theme="dark" aria-pressed="true">深色</button>
+          <button type="button" data-theme="light" aria-pressed="false">浅色</button>
+        </div>
+      </div>
+      <span class="control-note">完整动效规范见配套预览 <a href="motion-system.html">motion-system.html</a>（页面切换、标签、按钮、浮层的时长/曲线与样本）。</span>
+    </div>
+  </header>
+
+  <!-- 01 审查 -->
+  <section id="audit">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">01 · 现状审查</div>
+        <h2>为什么同一个操作，焦点落点会不一样</h2>
+      </div>
+      <div class="sub">审查范围：下屏全部页面与浮层、侧栏、播放器/直播控制台、单屏触摸与键盘、上屏只读场景。</div>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat"><b>16–600ms</b><span>固定 delay 出现在聚焦调用里：16 / 40 / 60 / 64 / 70 / 80 / 95 / 100 / 120 / 140 / 150 / 200 / 220 / 300 / 400 / 600ms 不等</span></div>
+      <div class="stat"><b>6+ 套</b><span>标签/筛选切换落点并存：落首卡、落旧卡、留 chip、先落 tab 再跳内容、内容落首项、直接不聚焦</span></div>
+      <div class="stat"><b>0 个</b><span>页面没有声明「主内容锚点 primary」；从侧栏进入内容依赖 Compose 2D 几何搜索</span></div>
+      <div class="stat"><b>各页一套</b><span>初始聚焦几乎每页一个 <code>LaunchedEffect</code>；flags、时间戳、恢复逻辑各自维护，且有 3 处已失效的 pending 标记</span></div>
+    </div>
+
+    <div class="two-col">
+      <div class="issue-card">
+        <h3><span class="tag warn">A · 入口</span>侧栏切页后，焦点由几何搜索决定</h3>
+        <p>侧栏导航把焦点留在 rail 项（规则本身已确认），但按 → 进入内容时没有显式目标，Compose 会按屏幕几何距离选最近的可聚焦项。页面初始聚焦几乎都靠 <code>LaunchedEffect</code> + <code>delay</code>：Home/Dynamic/History/Favorites/Following/MyFollows/WatchLater/PgcIndex 等 80ms，Profile 80ms 起并三重请求（STARTED / RESUMED / +60ms，400ms 兜底），Search 120ms，Settings/Channel 120ms，Player 120ms，Live 150ms。还有 Settings / Login / Dynamic 阅读层 / Player / Live / UpdateOverlay 等绕过 rail 锁的裸 <code>requestFocus()</code>，以及 <code>DuoRail.kt:124</code> 在非 rail 路由时 <code>index &lt; 0</code> 提前返回、把 <code>locked/pending</code> 留在锁住状态——从设置打开 UpdateOverlay 返回后 rail 锁失效即是一例。</p>
+        <div class="ex"><b>代码线索：</b><code>ui/duo/DuoRail.kt:77-132,156-181</code>、<code>ui/duo/DuoFocus.kt:85-132</code>、<code>MainActivity.kt:837-854,1387-1394</code>；各页 <code>LaunchedEffect</code> 见下表。</div>
+      </div>
+      <div class="issue-card">
+        <h3><span class="tag warn">B · 标签/筛选</span>同一个 tab 操作，落点因入口方式而变</h3>
+        <ul>
+          <li><b>Home：</b>L1/R1 切 top tab 标记 <code>tabFocusTarget=CONTENT</code>，80ms 后恢复 <code>lastFocusedKey</code>（有历史回旧卡，否则首卡）；直接点 tab 则焦点留在 tab，220ms 后清标记。同一个 tab 操作，最终落点不同。</li>
+          <li><b>Search：</b>结果就绪后 120ms 自动聚焦首条结果或返回键（<code>lastShortcutAt</code> 600ms 抑制 + <code>chipFocusCount</code>）；L1/R1 切类型停在 chip（60ms），排序停 chip（80ms）；输入/提交/清空又各有落点。</li>
+          <li><b>Dynamic：</b>L1/R1 切类型 → 首卡（120ms）；L2/R2 切 UP → 新 chip（80ms）；同时存在 <code>pendingFilterFocus</code>（死代码）、<code>pendingAuthorFocus</code>、<code>pendingContentFocus</code> 多套标记。</li>
+          <li><b>Downloads / Message / Channel / MyFollows / 设置分类 / 播放器右栏：</b>Downloads L1/R1 切筛选绕开 600ms 守卫 → 首项；Message L1/R1 → 内容、直接点 chip 留 chip；Channel L1/R1 → 首视频/合集或 mode chip（120ms）；MyFollows L1/R1 切换类型 → 首项，type chip 从不聚焦；设置分类 → 首行（120ms）；播放器右栏 L1/R1 停 tab（80ms）。</li>
+        </ul>
+        <div class="ex"><b>代码线索：</b><code>HomeScreen.kt:135-480</code>、<code>SearchScreen.kt:116-269</code>、<code>DynamicScreen.kt:180-358</code>、<code>DownloadsScreen.kt:197-329</code>、<code>MessageScreen.kt:92-154</code>、<code>ChannelScreen.kt:183-267</code>、<code>SettingsScreen.kt:293-433</code>。</div>
+      </div>
+      <div class="issue-card">
+        <h3><span class="tag warn">C · 返回/关闭</span>恢复焦点依赖延迟与“先禁止聚焦”补丁</h3>
+        <ul>
+          <li><b>好的模式已存在但未共享：</b>DuoChoice（选中项 80ms → 同步/下一帧恢复 opener）、PgcIndex 筛选弹窗（关闭同步/下一帧）、PgcTimeline（openedKey 恢复原集）、Home 不感兴趣（恢复原卡）、Player 清晰度等 chip opener、Live 左栏 opener 都能精确回位。</li>
+          <li><b>遗漏 opener：</b>Player START / 单屏 / 右侧菜单 / 下载打开浮层时未写入 <code>pendingOverlayFocus</code>，关闭回落到播放键或 tab[0]；评论发送/删除后回 tabFocus[0]（单屏下 tab[0] 甚至未挂载）。Live START / 单屏 / 菜单同样把 opener 置空。UpdateOverlay 从设置打开后回退路径受 rail 锁影响。</li>
+          <li><b>靠延迟和“禁止聚焦”补丁：</b>Profile 的「返回不闪」靠 <code>lastMenuIndex</code> + <code>focusRestorePending</code> 期间其他菜单项 <code>canFocus=false</code>，让 NavHost 首焦点直接落目标行——有效但只有 Profile 独享；动态关闭阅读层仍 <code>delay(100)</code>；Settings 首行 120ms。</li>
+          <li><b>删除/确认后的回位不统一：</b>History / Favorites / Following 确认删除后直接丢焦点；WatchLater / Downloads 删除后跳首项或空态；Downloads 暂停/继续确认清空 opener 后失焦；Dynamic 评论删除/取消回第一条评论；Settings 清除搜索历史/图片缓存确认后误用 <code>clearRowFocus</code>（该 requester 只挂在下载行）。</li>
+        </ul>
+        <div class="ex"><b>代码线索：</b><code>ProfileScreen.kt:160-189,437-447</code>、<code>DynamicScreen.kt:278-286,1691-1702</code>、<code>PlayerConsoleScreen.kt:486-497,2758-2761</code>、<code>LiveConsoleScreen.kt:899-905</code>、<code>SettingsScreen.kt:620-692,1519-1546</code>、<code>HistoryScreen.kt:393-397</code>、<code>FavoritesScreen.kt:542-563</code>、<code>FollowingListScreen.kt:363-367</code>、<code>DownloadsScreen.kt:293-309,566-640</code>。</div>
+      </div>
+      <div class="issue-card">
+        <h3><span class="tag warn">D · 边界状态</span>加载、空态、错误、删除、刷新各自决定</h3>
+        <ul>
+          <li>加载中焦点可能停在旧节点，或被稍后到达的 <code>LaunchedEffect</code> 拉走；触摸 chip 后焦点仍留在旧节点，延迟 effect 再把焦点拉到内容（Search 120ms / Dynamic 120ms / Downloads 80ms 最典型）。</li>
+          <li><b>空态/错误态不统一：</b>Message、Downloads、登录相关页会把焦点给重试/空态主操作；Home、Dynamic、History、Favorites、Following、MyFollows、WatchLater、PrivateMessages、PrivateChat、Channel 的加载失败/空态不主动聚焦重试或主操作。</li>
+          <li><b>刷新/搜索：</b>Home 刷新把焦点放到刷新按钮再等 Down 进首卡；Search 结果就绪后自动聚焦首个结果（无结果 → 返回键）；清空搜索聚焦搜索框，提交时 <code>clearFocus()</code>。</li>
+          <li><b>删除/分页：</b>删除后有的丢焦点、有的跳首项、有的跳空态；评论加载更多有 3×16ms + 80ms 锚点逻辑；动态/下载/频道还留着已不再触发的 dead pending 标记。</li>
+        </ul>
+        <div class="ex"><b>代码线索：</b><code>HomeScreen.kt:286-309</code>、<code>SearchScreen.kt:175-206</code>、<code>DynamicScreen.kt:195,252-258,339-358</code>、<code>DownloadsScreen.kt:313-329</code>、<code>ChannelScreen.kt:100-110</code>、<code>DuoSecondary.kt</code>、评论 footer 逻辑。</div>
+      </div>
+      <div class="issue-card">
+        <h3><span class="tag warn">E · 触摸与视觉</span>触摸不移动焦点环；选中与焦点混用</h3>
+        <p><code>duoClickable</code>（DuoFocus.kt:235-250）只有点击/按键处理与默认 ripple，触摸时不请求焦点，所以手柄环会留在上一个控件；只有 DuoRail 等少数控件在点击时显式 <code>requestFocus</code>。这违反 SCREEN_SPEC §14 与 INPUT_AND_FOCUS 的“触摸先聚焦”约定。另有几类控件完全绕开焦点树：SinglePlayerChrome 的手势/菜单区、NoteScreen/DetailScreen 的 Material clickable、ScrollToTopFab、部分 Material TextButton。视觉上：rail/tab/chip 选中态是静态颜色、无过渡；<code>DuoConfirmOverlay</code> / LogoutConfirm / FolderAction / CommentDelete 用根节点按键 + 自定义 <code>confirmSelected</code> 边框，而不是可聚焦选项 + 焦点环；按下没有缩放/脉冲反馈。</p>
+        <div class="ex"><b>代码线索：</b><code>DuoFocus.kt:146-250</code>、<code>DuoRail.kt:174-181</code>、<code>DuoSecondary.kt:399-437,492-528</code>、<code>ProfileScreen.kt:821-852</code>、<code>FavoritesScreen.kt:889-987</code>、<code>PlayerConsoleScreen.kt:5768-5782</code>、<code>SinglePlayerChrome.kt:1018-1190</code>、<code>TopScreen.kt</code>。</div>
+      </div>
+      <div class="issue-card">
+        <h3><span class="tag ok">可复用基础</span>已具备统一收口的组件与原则</h3>
+        <ul>
+          <li><code>duoFocusRing</code>：外扩 4dp + 1.5dp 环 + 3.5dp 对比边；进入 120ms 淡入，失焦立即 snap 到 0；亮色墨环/深色白环。</li>
+          <li><code>restoreDuoFocusNow()</code>：同步恢复；仅节点尚未挂载时下一帧重试一次。</li>
+          <li><code>DuoShoulderDispatcher</code>：rail 聚焦时也能收到 L1/R1/L2/R2。</li>
+          <li><code>GridFocusNavigator</code>：网格同列上下、整行滚动、连按 Up 吸收。</li>
+          <li>方向键焦点规则与 C11/A2/B4 输入框门控已经过真机验证，是统一方案的约束边界。</li>
+          <li><b>精确恢复的可复用样例：</b>DuoChoice / PgcIndex picker 的同步恢复、PgcTimeline 的 <code>openedKey</code>、Home 不感兴趣恢复原卡、Player 清晰度/下载 chip opener、Live 左栏 opener——统一层直接吸收这些模式，替换其余页面的延迟猜测。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 02 语义 -->
+  <section id="semantics">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">02 · 统一语义</div>
+        <h2>选中、焦点、按下：三个状态各管一件事</h2>
+      </div>
+      <div class="sub">不再让“选中”顺便等于“焦点”，也不让动画延迟决定焦点。任何时刻全屏只有一个焦点环。</div>
+    </div>
+    <div class="three-col">
+      <div class="sem-card">
+        <h3>选中 Selected <small>当前是谁</small></h3>
+        <div class="sem-stage">
+          <span class="fake-tab">直播</span>
+          <span class="fake-tab on">推荐</span>
+          <span class="fake-tab">热门</span>
+          <span class="fake-chip on" style="margin-left:6px">全部</span>
+        </div>
+        <p>页面/标签/筛选项的<strong>当前值</strong>：粉色下划线、胶囊或栏位底色表示。可同时存在多个（当前页面 + 列表筛选），不随焦点离开而消失。切换时 160–180ms 颜色/指示条过渡。</p>
+      </div>
+      <div class="sem-card">
+        <h3>焦点 Focused <small>手柄现在操作谁</small></h3>
+        <div class="sem-stage">
+          <div class="fake-rail on">
+            <svg class="ico"><use href="#i-home"/></svg>首页
+          </div>
+          <div class="fake-rail focus-sample">
+            <svg class="ico"><use href="#i-layers"/></svg>动态
+          </div>
+          <span class="fake-chip on" style="margin-left:4px">推荐</span>
+        </div>
+        <p>全屏<strong>唯一</strong>可操作控件：外扩 4dp 空隙 + 1.5dp 环 + 3.5dp 对比边。焦点移到 tab/chip 时与选中态同项；焦点在卡片/按钮时只有焦点环。手柄确认 → 焦点留在被确认项（除非该操作明确要求进入内容）。</p>
+      </div>
+      <div class="sem-card">
+        <h3>按下 Pressed <small>刚刚发生了什么</small></h3>
+        <div class="sem-stage">
+          <span class="fake-btn" aria-hidden="true">确认</span>
+          <div class="ring-card" style="padding:8px 12px; font-size:11px">卡片 / 行</div>
+          <span class="hint-line"><span class="keycap">B</span>确认<span class="ksep"></span><span class="keycap">A</span>返回</span>
+        </div>
+        <p>瞬时反馈：缩放到 0.97（80ms 下压，140ms 回弹）+ ripple / 按键脉冲。不改变焦点归属；<strong>不产生布局位移</strong>。底栏键帽统一为键帽 A（圆形描边）。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 规则 -->
+  <section id="rules">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">03 · 行为规则</div>
+        <h2>按页面结构 × 手柄操作，每个操作只有一个最终落点</h2>
+      </div>
+      <div class="sub">规则按控件角色定义，不再按页面各写一套；页面只声明自己的「主内容锚点 primary」与例外。</div>
+    </div>
+    <div class="panel">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th style="width: 176px">操作</th><th style="width: 240px">最终焦点</th><th>说明 / 替换掉的旧行为</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>点击 / A 侧栏项</td><td class="target">留在该侧栏项（selected + focused）</td><td>保持 rc50 规则；↑↓ 只移动焦点不切页，A/点击才导航。</td></tr>
+            <tr><td>侧栏项 → 方向键 →</td><td class="target">当前页 primary 锚点</td><td>由页面显式声明，不再依赖 Compose 几何搜索；rail 锁释放后只接受一次显式目标。</td></tr>
+            <tr><td>页内 tab 点击 / A</td><td class="target">留在该 tab</td><td>选中态更新，焦点环停在被点的 tab；不再点完自动跳进内容。</td></tr>
+            <tr><td>L1 / R1 切页面 tab<br><span style="color:var(--text-3)">（下划线 tab / 设置分类）</span></td><td class="target">切到新 tab / 分类，并进入其 primary；加载中先停在 tab，就绪后只移动一次</td><td>统一 Home、设置分类、消息 tab、频道 tab 等；不再有“回旧卡 / 首卡 / 留 tab”三套；用户若已手动移动则不再抢焦。</td></tr>
+            <tr><td>L1 / R1 或 L2 / R2 切 chip 行<br><span style="color:var(--text-3)">（搜索类型/排序、动态、下载、分区等）</span></td><td class="target">留在新选中的 chip</td><td>便于连续切换；chip 行属于“筛选器”而非页面 tab。排序也按 chip 规则，不落结果首项。</td></tr>
+            <tr><td>点击 / A 搜索类型 chip</td><td class="target">留在该 chip</td><td>不自动落结果；结果就绪也不会抢焦（除非用户按 Down）。</td></tr>
+            <tr><td>页面内点击 / 确认卡片、行、按钮</td><td class="target">执行动作；若 push 新页则新页 primary；若只是选中则留在该项</td><td>例：动态卡片打开阅读层 → 阅读层页头 tab/返回；设置行打开弹窗 → 弹窗当前值。</td></tr>
+            <tr><td>A / B 返回（pop）</td><td class="target">精确回到打开它的控件 + 原滚动位置</td><td>用栈记录 opener（route + 稳定 key），不再由目标页猜；opener 不存在时按「同索引 → 前一项 → 首项 → 页头返回」回退。</td></tr>
+            <tr><td>返回列表（动态关闭阅读层 / 视频退出）</td><td class="target">打开它的卡片 / 列表项</td><td>取消 <code>delay(100)</code> 与 600ms 抑制窗口；离场动画期间不响应、不抢焦。</td></tr>
+            <tr><td>打开浮层 / 弹窗</td><td class="target">当前选中值（值选择）或首个可操作项</td><td>浮层内独占焦点；背景不可聚焦；打开时不等待 80ms。</td></tr>
+            <tr><td>关闭浮层 / 弹窗</td><td class="target">同步回到触发控件</td><td>离场动画层设 <code>canFocus=false</code> / 不消费事件；嵌套只关顶层。</td></tr>
+            <tr><td>输入框聚焦（C11 / A2 / B4）</td><td class="target">聚焦只亮环；A/触摸才弹 IME；B 先收键盘、再按 B 才返回</td><td>保持现有门控与 <code>DuoTextFieldGate</code>，新方案不改输入行为。</td></tr>
+            <tr><td>初始加载 / 切换等待</td><td class="target">ring 先留在触发控件（tab / rail / 按钮）；内容就绪且用户未操作 → 移到 primary</td><td>用户已按方向键/触摸则取消 pending，不抢输入。</td></tr>
+            <tr><td>加载失败</td><td class="target">「重试」按钮</td><td>若失败发生在浮层内，回退浮层关闭键。</td></tr>
+            <tr><td>空态</td><td class="target">主操作（去首页 / 去登录 / 清除筛选）；无操作则页头返回</td><td>空态按钮 Up 回页头返回、Down 显式 Cancel；不甩到侧栏。</td></tr>
+            <tr><td>删除当前项</td><td class="target">同索引下一项 → 上一项 → 空态主操作 / 页头返回</td><td>删除动画 160ms 收起后，焦点在动画结束前落到目标；不跳回第一项。</td></tr>
+            <tr><td>加载更多 / 分页</td><td class="target">留在当前项不变；新增内容不抢焦</td><td>失败时焦点到「重试」；footer 固定 key 保持焦点。</td></tr>
+            <tr><td>刷新 / 排序 / 内容替换</td><td class="target">同 key 项仍在 → 留在原项；否则 → primary 首项</td><td>Home 刷新不再先停刷新按钮：回顶并聚焦首卡（保持 rc61 结果）；旧内容保留到新数据到达。</td></tr>
+            <tr><td>触摸点击可聚焦控件</td><td class="target">焦点环同步落到被点控件，再执行动作</td><td>触摸与手柄共享同一焦点模型；纯滚动不移动焦点。</td></tr>
+            <tr><td>进入播放器 / 直播</td><td class="target">播放 / 暂停键</td><td>左栏焦点链与 B 层级保留（overlay → 收键盘 → 右栏回左栏 → 退出）。</td></tr>
+            <tr><td>播放器 / 直播内切右栏 tab（L1/R1）</td><td class="target">留在当前操作区；焦点在 tab 行时停在新 tab，焦点在左栏时只切 tab 不跨区</td><td>不把焦点从左栏拉进右栏；B 逻辑不变。</td></tr>
+            <tr><td>退出播放器</td><td class="target">回到来源列表的打开项 + 滚动位置</td><td>从相关推荐/合集连续切换不改变来源栈。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="rule-group-title">页面 primary 锚点（显式声明，替换几何搜索）</div>
+    <div class="panel">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width: 210px">页面</th><th style="width: 250px">primary（进入内容时）</th><th>空 / 加载 / 错误</th></tr></thead>
+          <tbody>
+            <tr><td>首页（6 tab）</td><td>当前 tab 首个内容卡（直播/推荐/热门/排行/番剧/影视）</td><td>加载停新 tab；错误 → 重试；空 → 刷新按钮</td></tr>
+            <tr><td>动态</td><td>首个动态卡片（按当前 类型 / UP 筛选）</td><td>筛选加载停 chip；错误 → 重试；未登录 → 去登录</td></tr>
+            <tr><td>搜索</td><td>返回键（尚未搜索，C11 不自动聚焦输入框）；搜索完成且用户未操作 → 首条结果</td><td>空结果 → 返回键 / 搜索框；错误 → 重试</td></tr>
+            <tr><td>个人</td><td>首个菜单行「观看历史」；二级页返回恢复入口行</td><td>未登录 → 登录按钮</td></tr>
+            <tr><td>历史 / 稍后再看 / 收藏 / 关注 / 追番</td><td>首个条目（筛选后同规则）</td><td>未登录 → 去登录；空 → 主操作；错误 → 重试</td></tr>
+            <tr><td>下载</td><td>首个下载任务卡片（当前筛选）</td><td>空 → 去首页找视频 / 查看全部</td></tr>
+            <tr><td>消息中心 / 私信</td><td>当前 tab 第一条消息 / 第一个会话</td><td>空 → 返回/刷新；错误 → 重试</td></tr>
+            <tr><td>设置</td><td>当前分类首行（分类栏是 L1/R1 / 点击入口）</td><td>无网络行 → 仍首行</td></tr>
+            <tr><td>UP 主空间</td><td>首个视频（资料卡固定在上）</td><td>空 → 资料卡关注；错误 → 重试</td></tr>
+            <tr><td>番剧影视索引 / 新番时间表</td><td>首个剧集卡片 / 今天之后首个有更新的剧集</td><td>打开过的集数优先恢复（keep openedKey）</td></tr>
+            <tr><td>播放器 / 直播控制台</td><td>播放 / 暂停键</td><td>加载中按钮不可用；失败 → 重试</td></tr>
+            <tr><td>登录 / 注记 / 动态阅读层</td><td>当前 tab 首个输入/操作；阅读层页头 tab</td><td>按 C11/A2/B4 输入门控</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 视觉 -->
+  <section id="visual">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">04 · 视觉规范</div>
+        <h2>选中常驻、焦点唯一、按下瞬时</h2>
+      </div>
+      <div class="sub">焦点环几何沿用现有 rc11 规范；本方案补充过渡、选中态层级与触摸一致性。</div>
+    </div>
+    <div class="state-grid">
+      <div class="state-card">
+        <h3>侧栏 rail：选中 ≠ 焦点</h3>
+        <div class="state-stage">
+          <div class="rail-demo">
+            <div class="fake-rail on focus-sample"><svg class="ico"><use href="#i-home"/></svg>首页</div>
+            <div class="fake-rail"><svg class="ico"><use href="#i-layers"/></svg>动态</div>
+            <div class="fake-rail"><svg class="ico"><use href="#i-search"/></svg>搜索</div>
+          </div>
+          <div class="rail-demo">
+            <div class="fake-rail on"><svg class="ico"><use href="#i-home"/></svg>首页</div>
+            <div class="fake-rail focus-sample"><svg class="ico"><use href="#i-layers"/></svg>动态</div>
+            <div class="fake-rail"><svg class="ico"><use href="#i-search"/></svg>搜索</div>
+          </div>
+        </div>
+        <ul>
+          <li>左：焦点与选中同项（A 导航后）——粉色图标/文字/左侧 2.5dp 条 + 外环。</li>
+          <li>右：焦移动到「动态」但尚未确认——首页仍保留选中态，焦点环单独移动。</li>
+          <li>背景色过渡 160ms；图标/文字颜色 160ms；焦点环 120ms 进入、失焦立即消失。</li>
+        </ul>
+      </div>
+      <div class="state-card">
+        <h3>下划线 tab：焦点环包住 tag，不替代下划线</h3>
+        <div class="state-stage">
+          <div class="tab-demo-row" id="tabDemo">
+            <span class="fake-tab">直播</span>
+            <span class="fake-tab on">推荐</span>
+            <span class="fake-tab">热门</span>
+            <span class="fake-tab focus-sample">排行</span>
+            <span class="ind" id="tabDemoInd" style="left:0;width:0"></span>
+          </div>
+        </div>
+        <ul>
+          <li>选中：粉色文字 + 2dp 下划线（指示条 180ms 滑动）；焦点：外环包住文字与下划线区域。</li>
+          <li>点按 tab 后焦点留在 tab；L1/R1 切 tab 时新 tab 先更新选中态，内容就绪后焦点进入 primary。</li>
+          <li>禁止用“选中底色”代替焦点环，也禁止选中态跟随焦点移动。</li>
+        </ul>
+      </div>
+      <div class="state-card">
+        <h3>筛选 chip：选中胶囊 + 焦点环分离</h3>
+        <div class="state-stage">
+          <span class="fake-chip on focus-sample">全部</span>
+          <span class="fake-chip">视频</span>
+          <span class="fake-chip">图文</span>
+          <span class="fake-chip">全部 UP</span>
+        </div>
+        <ul>
+          <li>选中：粉色文字 + 粉色 55% 描边 + 粉色 12% 填充；焦点环在胶囊外 4dp。</li>
+          <li>L1/R1 / L2/R2 切换时焦点与选中一起移动，便于连续循环。</li>
+          <li>颜色/描边/背景 160ms 过渡；不做选中缩放（避免行内抖动）。</li>
+        </ul>
+      </div>
+      <div class="state-card">
+        <h3>卡片 / 行 / 按钮：焦点环 + 按下反馈</h3>
+        <div class="state-stage">
+          <div class="ring-card">获得焦点：外环 +120ms 淡入</div>
+          <div class="ring-card plain" style="margin-left:4px; opacity:.7">失焦：立即 snap，无残影</div>
+          <div class="press-card" style="margin-left:4px">按下：scale 0.97</div>
+        </div>
+        <ul>
+          <li>焦点环：外扩 4dp + 1.5dp 环 + 3.5dp 对比边；画在 clip 之前；滚动容器内留 ≥6dp 横向/纵向余量。</li>
+          <li>按下：80ms 到 0.97，松开 140ms 回 1；仅 transform，不改测量尺寸、不挤布局。</li>
+          <li>确认脉冲（可选）：按钮底 120ms 内 flash 粉色 12%，不阻塞导航。</li>
+        </ul>
+      </div>
+      <div class="state-card">
+        <h3>键帽 A：圆形描边（与手柄提示统一）</h3>
+        <div class="state-stage">
+          <span class="hint-line"><span class="keycap">B</span>确认<span class="ksep"></span><span class="keycap">A</span>返回<span class="ksep"></span><span class="keycap">Y</span>刷新<span class="ksep"></span><span class="keycap">X</span>未绑定</span>
+          <span class="hint-line" style="margin-left:8px"><span class="keycap wide">L1</span><span class="keycap wide">R1</span>切换标签</span>
+        </div>
+        <ul>
+          <li>正文 20dp / 底栏 16dp / 上屏 17–18dp；1.25dp、30% 描边；宽键（L1/R1/L2/R2/START）圆角矩形。</li>
+          <li>DS 风格用内联矢量 ✕ ○ □ △；字母始终是实体印字，不随 Xbox/Retro 切换。</li>
+          <li>页面提示只在全局底栏出现一次；浮层打开时底栏切为浮层提示并接管 B/A。</li>
+        </ul>
+      </div>
+      <div class="state-card">
+        <h3>动效约束（与 motion-system 共用 token）</h3>
+        <div class="state-stage" style="flex-direction:column; align-items:flex-start; gap:8px">
+          <span class="hint-line"><b style="color:var(--text)">聚焦 120ms</b> · 选中/状态 160ms · 页签 180ms · 浮层 140/160ms</span>
+          <span class="hint-line">只动 <code>graphicsLayer</code> / alpha / 颜色 / 绘制；不动布局尺寸与焦点顺序</span>
+          <span class="hint-line">视频播放中下屏不做持续动画（仅进度/弹幕/加载指示）</span>
+        </div>
+        <ul>
+          <li>焦点切换不等待动画完成；离场动画立即不可聚焦。</li>
+          <li>系统动画缩放为 0 时所有过渡时长归零（含 Coil 淡入、ImageZoom、闪烁骨架、滚动动画）。</li>
+          <li>120Hz 目标：每帧只读/写必要状态，禁止 blur/大阴影/无限呼吸/视差。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 模拟器 -->
+  <section id="sim">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">05 · 可操作模拟器</div>
+        <h2>每一种操作，右侧直接给出“最终焦点 + 依据规则”</h2>
+      </div>
+      <div class="sub">点击右侧按钮，或直接点画面里的控件（模拟触摸）。上屏同步只读场景，底栏为布局 A 的单一提示条。</div>
+    </div>
+
+    <div class="sim-grid">
+      <div class="sim-device-col">
+        <!-- 上屏只读场景 -->
+        <div class="sim-top" id="simTop">
+          <div class="bg"></div>
+          <div class="inner">
+            <div class="th"><b>Bili-Duo</b><span id="topSceneTag">HOME · PREVIEW</span></div>
+            <div>
+              <div class="tk" id="topKicker">上屏 · 预览环境</div>
+              <div class="tt" id="topTitle">首页推荐</div>
+              <div class="td" id="topDesc">聚焦下屏内容卡片时显示只读预览；播放首帧后自动隐藏。</div>
+            </div>
+            <div class="tf"><span class="rule"></span><span id="topFoot">只读 · 无焦点 · 焦点在下屏</span></div>
+          </div>
+        </div>
+
+        <!-- 下屏 640×480 比例 -->
+        <div class="sim-screen" id="simScreen">
+          <div class="body-row">
+            <nav class="sim-rail" id="simRail" aria-label="侧栏">
+              <div class="logo"><svg class="ico"><use href="#i-star"/></svg></div>
+              <div class="ri selected" data-focus="rail-home" data-action="rail" data-label="侧栏「首页」"><svg class="ico"><use href="#i-home"/></svg>首页</div>
+              <div class="ri" data-focus="rail-dynamic" data-action="rail" data-label="侧栏「动态」"><svg class="ico"><use href="#i-layers"/></svg>动态</div>
+              <div class="ri" data-focus="rail-search" data-action="rail" data-label="侧栏「搜索」"><svg class="ico"><use href="#i-search"/></svg>搜索</div>
+              <div class="ri" data-focus="rail-profile" data-action="rail" data-label="侧栏「个人」"><svg class="ico"><use href="#i-person"/></svg>个人</div>
+            </nav>
+            <div class="sim-main" id="simMain">
+              <!-- 首页 -->
+              <div class="sim-page active" data-page="home">
+                <div class="sp-head">
+                  <div class="tt">首页</div>
+                  <div class="actions" title="刷新">
+                    <svg class="ico" style="width:12px;height:12px"><use href="#i-gear"/></svg>
+                  </div>
+                </div>
+                <div class="sp-tabrow" id="homeTabs">
+                  <span class="sp-tab" data-focus="home-tab-0" data-action="home-tab" data-idx="0" data-label="首页 tab「直播」">直播</span>
+                  <span class="sp-tab on" data-focus="home-tab-1" data-action="home-tab" data-idx="1" data-label="首页 tab「推荐」">推荐</span>
+                  <span class="sp-tab" data-focus="home-tab-2" data-action="home-tab" data-idx="2" data-label="首页 tab「热门」">热门</span>
+                  <span class="sp-tab" data-focus="home-tab-3" data-action="home-tab" data-idx="3" data-label="首页 tab「排行」">排行</span>
+                  <span class="sp-tab" data-focus="home-tab-4" data-action="home-tab" data-idx="4" data-label="首页 tab「番剧」">番剧</span>
+                  <span class="sp-tab" data-focus="home-tab-5" data-action="home-tab" data-idx="5" data-label="首页 tab「影视」">影视</span>
+                  <span class="sp-ind" id="homeInd"></span>
+                </div>
+                <div class="sp-grid">
+                  <div class="sp-card" data-focus="home-card-0" data-action="open-player" data-label="首页 · 第 1 张卡片">
+                    <div class="thumb"></div><div class="m"><span class="hc-title">推荐视频 1</span></div>
+                  </div>
+                  <div class="sp-card" data-focus="home-card-1" data-action="open-player" data-label="首页 · 第 2 张卡片">
+                    <div class="thumb"></div><div class="m"><span class="hc-title">推荐视频 2</span></div>
+                  </div>
+                  <div class="sp-card" data-focus="home-card-2" data-action="open-player" data-label="首页 · 第 3 张卡片">
+                    <div class="thumb"></div><div class="m"><span class="hc-title">推荐视频 3</span></div>
+                  </div>
+                  <div class="sp-card" data-focus="home-card-3" data-action="open-player" data-label="首页 · 第 4 张卡片">
+                    <div class="thumb"></div><div class="m"><span class="hc-title">推荐视频 4</span></div>
+                  </div>
+                  <div class="sp-card" data-focus="home-card-4" data-action="open-player" data-label="首页 · 第 5 张卡片">
+                    <div class="thumb"></div><div class="m"><span class="hc-title">推荐视频 5</span></div>
+                  </div>
+                  <div class="sp-card" data-focus="home-card-5" data-action="open-player" data-label="首页 · 第 6 张卡片">
+                    <div class="thumb"></div><div class="m"><span class="hc-title">推荐视频 6</span></div>
+                  </div>
+                  <div class="sp-card" data-focus="home-card-6" data-action="open-player" data-label="首页 · 第 7 张卡片">
+                    <div class="thumb"></div><div class="m"><span class="hc-title">推荐视频 7</span></div>
+                  </div>
+                  <div class="sp-card" data-focus="home-card-7" data-action="open-player" data-label="首页 · 第 8 张卡片">
+                    <div class="thumb"></div><div class="m"><span class="hc-title">推荐视频 8</span></div>
+                  </div>
+                  <div class="sp-card" data-focus="home-card-8" data-action="open-player" data-label="首页 · 第 9 张卡片">
+                    <div class="thumb"></div><div class="m"><span class="hc-title">推荐视频 9</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 动态 -->
+              <div class="sim-page" data-page="dynamic">
+                <div class="sp-head">
+                  <div class="tt">动态</div>
+                  <div class="actions"><span style="font-size:8px;color:var(--text-3)">全部 UP</span></div>
+                </div>
+                <div class="sp-chips">
+                  <span class="sp-chip on" data-focus="dyn-chip-0" data-action="dyn-chip" data-idx="0" data-label="动态筛选「全部」">全部</span>
+                  <span class="sp-chip" data-focus="dyn-chip-1" data-action="dyn-chip" data-idx="1" data-label="动态筛选「视频」">视频</span>
+                  <span class="sp-chip" data-focus="dyn-chip-2" data-action="dyn-chip" data-idx="2" data-label="动态筛选「图文」">图文</span>
+                </div>
+                <div class="sp-list" id="dynList">
+                  <div class="sp-row dyn-card" data-focus="dyn-card-0" data-action="open-reader" data-label="动态 · 第 1 张卡片">
+                    <div class="thumb"></div><div class="txt"><b>UP 主 A · 图文动态</b>今天的桌面改造，三张图记录全过程…</div>
+                  </div>
+                  <div class="sp-row dyn-card" data-focus="dyn-card-1" data-action="open-reader" data-label="动态 · 第 2 张卡片">
+                    <div class="thumb"></div><div class="txt"><b>UP 主 B · 视频动态</b>新一期的掌机双屏实测，时长 12:40</div>
+                  </div>
+                  <div class="sp-row dyn-card" data-focus="dyn-card-2" data-action="open-reader" data-label="动态 · 第 3 张卡片">
+                    <div class="thumb"></div><div class="txt"><b>UP 主 C · 纯文字</b>关于近期更新计划的一点说明…</div>
+                  </div>
+                  <div class="sp-row dyn-card" data-focus="dyn-card-3" data-action="open-reader" data-label="动态 · 第 4 张卡片">
+                    <div class="thumb"></div><div class="txt"><b>UP 主 D · 图文动态</b>周末直播切片与新番推荐</div>
+                  </div>
+                  <div class="sp-row dyn-card" data-focus="dyn-card-4" data-action="open-reader" data-label="动态 · 第 5 张卡片">
+                    <div class="thumb"></div><div class="txt"><b>UP 主 E · 视频动态</b>掌机外设开箱与兼容性测试</div>
+                  </div>
+                  <div class="sp-row dyn-card" data-focus="dyn-card-5" data-action="open-reader" data-label="动态 · 第 6 张卡片">
+                    <div class="thumb"></div><div class="txt"><b>UP 主 F · 图文动态</b>本周新番观感与追番清单</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 搜索 -->
+              <div class="sim-page" data-page="search">
+                <div class="sp-search-row">
+                  <span class="sp-back" data-focus="search-back" data-action="noop" data-label="搜索页 · 返回键"><svg class="ico" style="width:12px;height:12px"><use href="#i-back"/></svg></span>
+                  <span class="sp-searchbox" data-focus="search-input" data-action="noop" data-label="搜索页 · 搜索框">搜索视频、UP 主、番剧…</span>
+                </div>
+                <div class="sp-chips">
+                  <span class="sp-chip on" data-focus="search-chip-0" data-action="search-chip" data-idx="0" data-label="搜索类型「视频」">视频</span>
+                  <span class="sp-chip" data-focus="search-chip-1" data-action="search-chip" data-idx="1" data-label="搜索类型「用户」">用户</span>
+                  <span class="sp-chip" data-focus="search-chip-2" data-action="search-chip" data-idx="2" data-label="搜索类型「专栏」">专栏</span>
+                  <span class="sp-chip" data-focus="search-chip-3" data-action="search-chip" data-idx="3" data-label="搜索类型「直播」">直播</span>
+                </div>
+                <div class="sp-list">
+                  <div class="sp-row" data-focus="search-row-0" data-action="open-player" data-label="搜索结果 · 第 1 条">
+                    <div class="thumb"></div><div class="txt"><b>双屏掌机使用一个月体验</b>UP 主 · 12.4 万播放</div>
+                  </div>
+                  <div class="sp-row" data-focus="search-row-1" data-action="open-player" data-label="搜索结果 · 第 2 条">
+                    <div class="thumb"></div><div class="txt"><b>Bili-Duo 安装与上手</b>UP 主 · 3.1 万播放</div>
+                  </div>
+                  <div class="sp-row" data-focus="search-row-2" data-action="open-player" data-label="搜索结果 · 第 3 条">
+                    <div class="thumb"></div><div class="txt"><b>Retroid Pocket Duo 评测</b>UP 主 · 8.8 万播放</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 个人 -->
+              <div class="sim-page" data-page="profile">
+                <div class="sp-head"><div class="tt">我的</div></div>
+                <div class="sp-profile-top">
+                  <div class="sp-avatar"></div>
+                  <div style="font-size:9px;color:var(--text-2)"><b style="display:block;color:var(--text);font-size:10px">示例账号</b>Lv.5 · 大会员</div>
+                </div>
+                <div class="sp-menu">
+                  <div class="sp-menu-row" data-focus="profile-row-0" data-action="noop" data-label="个人页 · 「观看历史」行">观看历史<span class="chev">›</span></div>
+                  <div class="sp-menu-row" data-focus="profile-row-1" data-action="noop" data-label="个人页 · 「稍后再看」行">稍后再看<span class="chev">›</span></div>
+                  <div class="sp-menu-row" data-focus="profile-row-2" data-action="noop" data-label="个人页 · 「我的收藏」行">我的收藏<span class="chev">›</span></div>
+                  <div class="sp-menu-row" data-focus="profile-row-3" data-action="noop" data-label="个人页 · 「我的关注」行">我的关注<span class="chev">›</span></div>
+                  <div class="sp-menu-row" data-focus="profile-row-4" data-action="noop" data-label="个人页 · 「我的追番」行">我的追番<span class="chev">›</span></div>
+                  <div class="sp-menu-row" data-focus="profile-row-5" data-action="noop" data-label="个人页 · 「下载」行">下载<span class="chev">›</span></div>
+                  <div class="sp-menu-row" data-focus="profile-row-6" data-action="noop" data-label="个人页 · 「消息」行">消息<span class="chev">›</span></div>
+                  <div class="sp-menu-row" data-focus="profile-row-7" data-action="noop" data-label="个人页 · 「私信」行">私信<span class="chev">›</span></div>
+                  <div class="sp-menu-row" data-focus="profile-row-8" data-action="open-settings" data-label="个人页 · 「设置」行">设置<span class="chev">›</span></div>
+                </div>
+              </div>
+
+              <!-- 设置 -->
+              <div class="sim-page" data-page="settings">
+                <div class="sp-head" style="margin-bottom:2px">
+                  <div style="display:flex;align-items:center;gap:7px">
+                    <span class="sp-back" data-focus="settings-back" data-action="settings-back" data-label="设置 · 返回键"><svg class="ico" style="width:12px;height:12px"><use href="#i-back"/></svg></span>
+                    <div class="tt">设置</div>
+                  </div>
+                </div>
+                <div class="sp-settings">
+                  <div class="sp-cats" id="setCats">
+                    <div class="sp-cat on" data-focus="set-cat-0" data-action="set-cat" data-idx="0" data-label="设置分类「播放」">播放</div>
+                    <div class="sp-cat" data-focus="set-cat-1" data-action="set-cat" data-idx="1" data-label="设置分类「手柄」">手柄</div>
+                    <div class="sp-cat" data-focus="set-cat-2" data-action="set-cat" data-idx="2" data-label="设置分类「网络」">网络</div>
+                    <div class="sp-cat" data-focus="set-cat-3" data-action="set-cat" data-idx="3" data-label="设置分类「外观」">外观</div>
+                    <div class="sp-cat" data-focus="set-cat-4" data-action="set-cat" data-idx="4" data-label="设置分类「弹幕」">弹幕</div>
+                    <div class="sp-cat" data-focus="set-cat-5" data-action="set-cat" data-idx="5" data-label="设置分类「存储」">存储</div>
+                    <div class="sp-cat" data-focus="set-cat-6" data-action="set-cat" data-idx="6" data-label="设置分类「关于」">关于</div>
+                  </div>
+                  <div class="sp-set-main">
+                    <div class="sp-set-row" data-focus="set-row-0" data-action="noop" data-label="设置 · 首行「视频设置」"><b>视频设置</b><span class="val">自动 / 1.0x</span></div>
+                    <div class="sp-set-row" data-focus="set-row-1" data-action="noop" data-label="设置 · 行「显示弹幕」"><b>显示弹幕</b><span class="val">开</span></div>
+                    <div class="sp-set-row" data-focus="set-row-2" data-action="noop" data-label="设置 · 行「播放行为」"><b>播放行为</b><span class="val">自动连播</span></div>
+                    <div class="sp-set-row" data-focus="set-row-3" data-action="noop" data-label="设置 · 行「睡眠定时」"><b>睡眠定时</b><span class="val">关</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 播放器 -->
+              <div class="sim-page" data-page="player">
+                <div class="sp-player">
+                  <div class="sp-pl">
+                    <div class="sp-title">
+                      <span class="sp-round" data-focus="player-back" data-action="pop-player" data-label="播放器 · 返回键" style="width:24px;height:24px"><svg class="ico" style="width:12px;height:12px"><use href="#i-back"/></svg></span>
+                      <span style="padding-top:4px">双屏掌机使用一个月体验</span>
+                    </div>
+                    <div class="sp-progress"><i></i></div>
+                    <div style="display:flex;align-items:center;justify-content:center;gap:10px">
+                      <span class="sp-round big" data-focus="player-play" data-action="noop" data-label="播放器 · 播放/暂停键"><svg class="ico"><use href="#i-pause"/></svg></span>
+                    </div>
+                    <div class="sp-input" data-focus="player-danmaku" data-action="noop" data-label="播放器 · 发一条弹幕">发一条弹幕…</div>
+                    <div class="sp-gear-row">
+                      <span class="sp-chipbtn" data-focus="player-quality" data-action="noop" data-label="播放器 · 清晰度 chip">1080P</span>
+                      <span class="sp-chipbtn" data-focus="player-speed" data-action="noop" data-label="播放器 · 倍速 chip">1.0x</span>
+                      <span class="sp-chipbtn on" data-focus="player-danmaku-chip" data-action="noop" data-label="播放器 · 弹幕开关 chip">弹幕 开</span>
+                      <span class="sp-chipbtn" data-focus="player-gear" data-action="open-gear" data-label="播放器 · 齿轮按钮"><svg class="ico" style="width:11px;height:11px"><use href="#i-gear"/></svg></span>
+                    </div>
+                  </div>
+                  <div class="sp-pr">
+                    <div class="sp-tabrow" id="playerTabs">
+                      <span class="sp-tab on" data-focus="player-tab-0" data-action="player-tab" data-idx="0" data-label="播放器右栏「简介」tab">简介</span>
+                      <span class="sp-tab" data-focus="player-tab-1" data-action="player-tab" data-idx="1" data-label="播放器右栏「评论」tab">评论</span>
+                      <span class="sp-tab" data-focus="player-tab-2" data-action="player-tab" data-idx="2" data-label="播放器右栏「分P」tab">分P</span>
+                      <span class="sp-tab" data-focus="player-tab-3" data-action="player-tab" data-idx="3" data-label="播放器右栏「推荐」tab">推荐</span>
+                      <span class="sp-ind" id="playerInd"></span>
+                    </div>
+                    <div class="sp-tabpane" id="playerPane">UP 主、播放数、简介、点赞 / 投币 / 收藏 / 下载操作行；焦点从 chips 按右进入右栏。</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 动态阅读层（覆盖主内容区，rail 保留） -->
+              <div class="sim-reader-layer" id="readerLayer">
+                <div class="sp-head">
+                  <div class="tt">动态详情 · <span id="readerAuthor">UP 主 A</span></div>
+                  <div style="font-size:8px;color:var(--text-3)">复制链接</div>
+                </div>
+                <div class="sp-tabrow" id="readerTabs">
+                  <span class="sp-tab on" data-focus="reader-tab-0" data-action="reader-tab" data-idx="0" data-label="阅读层「正文」tab">正文</span>
+                  <span class="sp-tab" data-focus="reader-tab-1" data-action="reader-tab" data-idx="1" data-label="阅读层「评论」tab">评论</span>
+                  <span class="sp-ind" id="readerInd"></span>
+                </div>
+                <div class="sp-tabpane" id="readerBody" style="flex:1;overflow:hidden">今天的桌面改造，三张图记录全过程。焦点默认落在阅读层页头 tab；按 A（返回）回到原来的动态卡片。</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 浮层（覆盖整屏） -->
+          <div class="sim-overlay" id="simOverlay">
+            <div class="sim-scrim" id="simScrim"></div>
+            <div class="sim-card" id="simCard">
+              <div class="ct">播放设置</div>
+              <div class="sim-ov-row" data-focus="ov-row-0" data-action="ov-row" data-label="播放设置 · 「显示弹幕」行"><b>显示弹幕</b><span>开</span></div>
+              <div class="sim-ov-row" data-focus="ov-row-1" data-action="ov-row" data-label="播放设置 · 「不透明度」行"><b>不透明度</b><span>70%</span></div>
+              <div class="sim-ov-row" data-focus="ov-row-2" data-action="ov-row" data-label="播放设置 · 「弹幕速度」行"><b>弹幕速度</b><span>100%</span></div>
+              <div class="sim-ov-row" data-focus="ov-row-3" data-action="ov-row" data-label="播放设置 · 「弹幕字号」行"><b>弹幕字号</b><span>标准</span></div>
+            </div>
+          </div>
+
+          <!-- 底栏：布局 A 单一全局提示 -->
+          <div class="sim-bar" id="simBar">
+            <span class="ml"><span class="md" id="barDot"></span><span id="barLabel">浏览</span></span>
+            <span class="pg" id="barHint">Y 刷新 · L1/R1 标签</span>
+            <span class="br">
+              <span class="keycap" id="barBackKey">A</span><span id="barBackText">返回</span>
+              <span style="width:4px"></span>
+              <span class="keycap" id="barOkKey">B</span><span id="barOkText">确认</span>
+            </span>
+          </div>
+          <div class="sim-ring" id="simRing"></div>
+        </div>
+      </div>
+
+      <div class="sim-side">
+        <div class="sim-ops">
+          <div class="ops-group">
+            <div class="gtitle">侧栏与进入</div>
+            <div class="ops-btns">
+              <button class="btn small" type="button" data-op="rail-dynamic">侧栏选「动态」</button>
+              <button class="btn small" type="button" data-op="enter-content">从侧栏按 → 进入内容</button>
+            </div>
+          </div>
+          <div class="ops-group">
+            <div class="gtitle">标签与筛选</div>
+            <div class="ops-btns">
+              <button class="btn small" type="button" data-op="home-tab-click">点首页「热门」tab</button>
+              <button class="btn small" type="button" data-op="home-tab-r1">按 R1 切首页 tab</button>
+              <button class="btn small" type="button" data-op="dyn-r2">按 R2 切动态筛选</button>
+              <button class="btn small" type="button" data-op="search-chip">切搜索类型 chip</button>
+            </div>
+          </div>
+          <div class="ops-group">
+            <div class="gtitle">页面栈与返回</div>
+            <div class="ops-btns">
+              <button class="btn small" type="button" data-op="open-reader">打开第 2 张动态</button>
+              <button class="btn small" type="button" data-op="close-reader">按 A 返回（关阅读层）</button>
+              <button class="btn small" type="button" data-op="profile-settings">个人 → 设置</button>
+              <button class="btn small" type="button" data-op="settings-back">设置返回（A）</button>
+              <button class="btn small" type="button" data-op="home-player">首页卡片 → 播放页</button>
+              <button class="btn small" type="button" data-op="player-back">退出播放页（A）</button>
+            </div>
+          </div>
+          <div class="ops-group">
+            <div class="gtitle">浮层与边界状态</div>
+            <div class="ops-btns">
+              <button class="btn small" type="button" data-op="gear-open">打开播放设置</button>
+              <button class="btn small" type="button" data-op="gear-close">关闭浮层（A）</button>
+              <button class="btn small" type="button" data-op="delete-card">删除一张动态卡片</button>
+              <button class="btn small" type="button" data-op="reset">重置模拟器</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sim-now">
+          <div class="label">本次操作 · 最终焦点</div>
+          <div class="val" id="simNowVal">等待操作：焦点在侧栏「首页」（选中 + 焦点同项）</div>
+          <div class="why" id="simNowWhy">选择右侧任一操作，或直接点击左侧画面里的控件。每次都会显示「操作 → 最终焦点 → 规则」。</div>
+        </div>
+
+        <div class="sim-log" id="simLog">
+          <div class="gtitle">操作记录</div>
+          <div class="entry" id="logEmpty">还没有操作。建议先试：<b>侧栏选「动态」</b> → <b>从侧栏按 → 进入内容</b> → <b>打开第 2 张动态</b> → <b>按 A 返回</b>。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 06 计划 -->
+  <section id="plan">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">06 · 实施计划与验收</div>
+        <h2>先把规则收进共享层，再逐页替换旧逻辑</h2>
+      </div>
+      <div class="sub">本页与 motion-system.html 均为设计评审稿；用户确认后再改 App 代码。</div>
+    </div>
+    <div class="two-col">
+      <div class="panel">
+        <h3 style="margin-bottom:8px">分期实施</h3>
+        <div class="table-wrap">
+          <table>
+            <tbody>
+              <tr><td style="width:78px">P1 · 基础</td><td>新增 <code>DuoFocusController</code>：显式 <code>primary</code> 声明、页面入口/返回 opener 栈、<code>PendingFocus</code>（仅一次、用户输入即取消）、统一 <code>restoreNow</code>。保留现有 gate/输入框门控。</td></tr>
+              <tr><td>P2 · 规则</td><td>Home / Dynamic / Search / Settings / Profile / Downloads / Message 等替换 flags 与固定 delay；L1/R1、点击 tab、chip、删除、刷新、加载/错误/空态按本页规则表收口。</td></tr>
+              <tr><td>P3 · 触摸</td><td><code>duoClickable</code> 在触摸 up 时同步请求焦点（不拦截滚动）；统一 confirm 浮层的选中与焦点环；核对空态/页头焦点余量。</td></tr>
+              <tr><td>P4 · 动效</td><td>按 <code>motion-system.html</code> 接入 token/组件：按下缩放、选中过渡、页面/浮层/内容动效、上屏场景淡入、降级与 120Hz 性能。</td></tr>
+              <tr><td>P5 · 手柄提示</td><td>合并已确认的键帽 A + 布局 A + 三档 Xbox/Retro/DS（Sony 设备识别、按设备归一化、L2/R2 轴兼容）。</td></tr>
+              <tr><td>P6 · 回归</td><td>单测（规则/恢复/设备归一化）+ MuMu/Duo 真机；双屏/单屏、深/浅色、120Hz、动画缩放 0、三种手柄风格。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="panel">
+        <h3 style="margin-bottom:8px">验收清单（每条都要在真机/Duo 上逐项过）</h3>
+        <ul style="margin:0;padding-left:18px;color:var(--text-2);font-size:12px;line-height:1.8">
+          <li>侧栏切页 → 焦点留 rail；按 → 必落该页 primary（不因数据/宽度改变）。</li>
+          <li>点 tab 焦点留 tab；L1/R1 切 tab 落 primary；chip 行切换焦点留新 chip。</li>
+          <li>返回/关闭浮层：首帧即回 opener，无“先闪观看历史/首卡再跳回”。</li>
+          <li>加载中、错误、空态、删除、分页、刷新：快速按方向键不会被迟到请求抢回。</li>
+          <li>触摸任意可聚焦控件，环同步落点且不干扰滚动/点击。</li>
+          <li>按下缩放、选中过渡、页面/浮层动画完整；动画缩放 0 时全部即时；播放视频时下屏无持续动画。</li>
+          <li>三种手柄风格（Xbox / Retro / DS）下提示与键码一致；Sony 设备不被 Retro 误交换；L2/R2 轴可用。</li>
+          <li>371+ 单测通过；R8 release 构建通过；Duo 用户测试确认后才打包发布。</li>
+        </ul>
+        <p style="margin-top:10px;font-size:11px;color:var(--text-3);line-height:1.65">注：本页为独立 HTML 设计评审稿，未改动 App 代码；页面审计脚本因本机无 Playwright 未运行，已用 Edge 无头渲染 + CDP 操作逐项验证。配套：<a href="motion-system.html">动效系统设计</a> · <a href="gamepad-hints.html">手柄按键提示设计</a>。</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  const $ = (s, root) => (root || document).querySelector(s);
+  const $$ = (s, root) => Array.from((root || document).querySelectorAll(s));
+
+  /* ---------------- theme ---------------- */
+  $$('[data-theme]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const light = btn.dataset.theme === 'light';
+      document.body.classList.toggle('light', light);
+      $$('[data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+      requestAnimationFrame(() => { placeAllInds(); repositionRing(false); });
+    });
+  });
+
+  /* ---------------- tab demo indicator ---------------- */
+  function updateInd(rowId, indId) {
+    const row = document.getElementById(rowId);
+    const ind = document.getElementById(indId);
+    if (!row || !ind) return;
+    const on = row.querySelector('.sp-tab.on');
+    if (!on) return;
+    const rr = row.getBoundingClientRect();
+    const r = on.getBoundingClientRect();
+    ind.style.left = (r.left - rr.left) + 'px';
+    ind.style.width = r.width + 'px';
+  }
+  function placeAllInds() {
+    updateInd('homeTabs', 'homeInd');
+    updateInd('playerTabs', 'playerInd');
+    updateInd('readerTabs', 'readerInd');
+    const demo = document.getElementById('tabDemo');
+    const demoInd = document.getElementById('tabDemoInd');
+    if (demo && demoInd) {
+      const on = demo.querySelector('.fake-tab.on');
+      if (on) {
+        const rr = demo.getBoundingClientRect();
+        const r = on.getBoundingClientRect();
+        demoInd.style.left = (r.left - rr.left) + 'px';
+        demoInd.style.width = r.width + 'px';
+      }
+    }
+  }
+
+  /* ---------------- simulator state ---------------- */
+  const homeTabNames = ['直播', '推荐', '热门', '排行', '番剧', '影视'];
+  const homeCardTitles = [
+    ['直播预告 1', '分区热门 2', '关注开播 3', '新人主播 4', '音乐现场 5', '游戏赛事 6', '聊天电台 7', '虚拟主播 8', '学习区 9'],
+    ['推荐视频 1', '推荐视频 2', '推荐视频 3', '推荐视频 4', '推荐视频 5', '推荐视频 6', '推荐视频 7', '推荐视频 8', '推荐视频 9'],
+    ['热门视频 1', '热门视频 2', '热门视频 3', '热门视频 4', '热门视频 5', '热门视频 6', '热门视频 7', '热门视频 8', '热门视频 9'],
+    ['全站排行 1', '全站排行 2', '全站排行 3', '全站排行 4', '全站排行 5', '全站排行 6', '全站排行 7', '全站排行 8', '全站排行 9'],
+    ['新番第 1 话', '新番第 2 话', '新番第 3 话', '新番第 4 话', '新番第 5 话', '新番第 6 话', '新番第 7 话', '新番第 8 话', '新番第 9 话'],
+    ['电影 1', '电影 2', '纪录片 3', '剧集 4', '剧集 5', '综艺 6', '电影 7', '纪录片 8', '剧集 9']
+  ];
+  const dynNames = ['全部', '视频', '图文'];
+  const searchNames = ['视频', '用户', '专栏', '直播'];
+  const setCatNames = ['播放', '手柄', '网络', '外观', '弹幕', '存储', '关于'];
+  const playerPaneTexts = [
+    'UP 主、播放数、简介、点赞 / 投币 / 收藏 / 下载操作行；焦点从 chips 按右进入右栏。',
+    '评论列表（热门 / 最新由 X 切换排序，L2/R2 已移除）；评论行可点赞、回复。',
+    '分 P 列表：112×63 行 + 焦点环；当前 P 标记「播放中」。',
+    '接下来播放 / 相关推荐列表。'
+  ];
+  const st = {
+    page: 'home',
+    railSelected: 'home',
+    overlay: null,
+    reader: false,
+    readerCard: null,
+    homeTab: 1,
+    dynFilter: 0,
+    searchType: 0,
+    settingsCat: 0,
+    playerTab: 0,
+    focusId: 'rail-home',
+    playerReturnPage: 'home',
+    playerReturnCard: 'home-card-2'
+  };
+  const dynListInit = $('#dynList') ? $('#dynList').innerHTML : '';
+
+  const simScreen = $('#simScreen');
+  const ring = $('#simRing');
+  const simLog = $('#simLog');
+
+  function focusEl(id) {
+    return simScreen.querySelector('[data-focus="' + id + '"]');
+  }
+  function labelOf(id) {
+    const el = focusEl(id);
+    return el ? (el.dataset.label || id) : id;
+  }
+  function placeRing(el, animate) {
+    if (!el) { ring.classList.remove('show'); return; }
+    const sr = simScreen.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const radius = Math.min(14, parseFloat(getComputedStyle(el).borderRadius) || 8) + 3;
+    ring.style.left = (r.left - sr.left - 4) + 'px';
+    ring.style.top = (r.top - sr.top - 4) + 'px';
+    ring.style.width = (r.width + 8) + 'px';
+    ring.style.height = (r.height + 8) + 'px';
+    ring.style.borderRadius = radius + 'px';
+    if (animate) {
+      ring.style.animation = '';
+      ring.style.opacity = '';
+      ring.classList.remove('show');
+      void ring.offsetWidth;
+      ring.classList.add('show');
+    } else if (!ring.classList.contains('show')) {
+      ring.style.animation = 'none';
+      ring.style.opacity = '1';
+      ring.classList.add('show');
+    }
+  }
+  function repositionRing(animate) {
+    const el = focusEl(st.focusId);
+    if (el) placeRing(el, !!animate);
+  }
+  function setFocus(id, silent) {
+    st.focusId = id;
+    const el = focusEl(id);
+    if (el) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          placeRing(focusEl(st.focusId), true);
+          // rail 收缩/展开 180ms 后再对齐一次（不重播动画）
+          setTimeout(() => repositionRing(false), 200);
+        });
+      });
+    }
+    updateChrome();
+    if (!silent) updateNow(id);
+  }
+  function updateNow(id, customRule) {
+    const el = focusEl(id);
+    const label = el ? (el.dataset.label || id) : id;
+    const val = $('#simNowVal');
+    const why = $('#simNowWhy');
+    if (val) val.textContent = '最终焦点：' + label;
+    if (why) why.textContent = customRule || '当前焦点唯一；选中态、焦点环、按下反馈互不替代。';
+  }
+  function log(op, target, rule) {
+    const empty = $('#logEmpty');
+    if (empty) empty.remove();
+    const entry = document.createElement('div');
+    entry.className = 'entry';
+    const bOp = document.createElement('b');
+    bOp.textContent = op;
+    const spanT = document.createElement('span');
+    spanT.textContent = ' → ' + target;
+    const divR = document.createElement('div');
+    divR.className = 'r';
+    divR.textContent = '规则：' + rule;
+    entry.appendChild(bOp);
+    entry.appendChild(spanT);
+    entry.appendChild(divR);
+    simLog.insertBefore(entry, simLog.children[1] || null);
+    while (simLog.querySelectorAll('.entry').length > 8) {
+      const list = simLog.querySelectorAll('.entry');
+      list[list.length - 1].remove();
+    }
+    $('#simNowVal').textContent = '最终焦点：' + target;
+    $('#simNowWhy').textContent = rule;
+  }
+  function noopLog(op) {
+    log(op, '无变化', '当前状态下该操作不生效；按对应流程先打开页面/浮层。');
+  }
+
+  /* ---------------- top / bar chrome ---------------- */
+  const topScenes = {
+    home: { tag: 'HOME · PREVIEW', kicker: '上屏 · 预览环境', title: '首页推荐', desc: '聚焦下屏内容卡片时显示只读预览；播放首帧后自动隐藏。', foot: '只读 · 无焦点 · 焦点在下屏' },
+    dynamic: { tag: 'DYNAMIC · PREVIEW', kicker: '上屏 · 动态预览', title: '动态卡片预览', desc: '聚焦动态卡片时显示作者、正文与图片摘要；不接收焦点。', foot: '只读 · 无焦点 · 焦点在下屏' },
+    search: { tag: 'SEARCH · GUIDE', kicker: '上屏 · 搜索引导', title: '正在输入…', desc: '输入阶段显示正在输入的关键词；聚焦结果时切换为视频/用户/专栏预览。', foot: '只读 · 无焦点 · 焦点在下屏' },
+    profile: { tag: 'PROFILE · CARD', kicker: '上屏 · 账号卡', title: '示例账号', desc: '头像 / 昵称 / 等级 / 大会员徽标；未登录时显示登录引导卡。', foot: '只读 · 无焦点 · 焦点在下屏' },
+    settings: { tag: 'SETTINGS · PANEL', kicker: '上屏 · 设置面板', title: '播放与外观', desc: '随下屏当前分类显示只读面板摘要：播放 / 手柄 / 网络 / 外观 / 弹幕 / 存储 / 关于。', foot: '只读 · 无焦点 · 焦点在下屏' },
+    player: { tag: 'PLAYER · PLAYING', kicker: '上屏 · 视频画面', title: '正在播放', desc: '首帧渲染后自动覆盖上屏预览；视频 / 弹幕 / 字幕区域无 OSD、无焦点。', foot: '只读 · 无焦点 · 下屏为控制台' },
+    reader: { tag: 'DYNAMIC · DETAIL', kicker: '上屏 · 动态详情', title: '动态详情预览', desc: '左文右图 + 1/N 计数，随下屏阅读层/画册同步；只读。', foot: '只读 · 无焦点 · 焦点在下屏' }
+  };
+  const barScenes = {
+    home: { hint: 'Y 刷新 · L1/R1 标签', label: '浏览' },
+    dynamic: { hint: 'X 点赞 · Y 刷新', label: '浏览' },
+    search: { hint: 'L1/R1 类型 · R2 排序', label: '浏览' },
+    profile: { hint: 'A 进入 · 消息 / 设置', label: '浏览' },
+    settings: { hint: 'L1/R1 分类 · A 选择', label: '浏览' },
+    player: { hint: 'START 弹幕/字幕 · X 弹幕', label: '播放控制' }
+  };
+  function updateChrome() {
+    const sceneKey = st.overlay ? 'player' : (st.reader ? 'reader' : st.page);
+    const ts = topScenes[sceneKey] || topScenes.home;
+    $('#topSceneTag').textContent = ts.tag;
+    $('#topKicker').textContent = ts.kicker;
+    $('#topTitle').textContent = ts.title;
+    $('#topDesc').textContent = ts.desc;
+    $('#topFoot').textContent = ts.foot;
+
+    const dot = $('#barDot');
+    const label = $('#barLabel');
+    const hint = $('#barHint');
+    const backKey = $('#barBackKey');
+    const backText = $('#barBackText');
+    const okKey = $('#barOkKey');
+    const okText = $('#barOkText');
+    if (st.overlay) {
+      dot.style.background = '#f5a524';
+      label.textContent = '菜单';
+      hint.textContent = '播放设置 · 弹幕 / 字幕';
+      backKey.textContent = 'A'; backText.textContent = '关闭 · 方向键选择';
+      okKey.textContent = 'B'; okText.textContent = '确认';
+      return;
+    }
+    if (st.reader) {
+      dot.style.background = '#00a1d6';
+      label.textContent = '浏览';
+      hint.textContent = 'L1/R1 正文/评论 · X 点赞';
+      backKey.textContent = 'A'; backText.textContent = '返回';
+      okKey.textContent = 'B'; okText.textContent = '确认';
+      return;
+    }
+    const bs = barScenes[st.page] || barScenes.home;
+    dot.style.background = st.page === 'player' ? '#fb7299' : '#00a1d6';
+    label.textContent = bs.label;
+    hint.textContent = bs.hint;
+    backKey.textContent = 'A'; backText.textContent = '返回';
+    okKey.textContent = 'B'; okText.textContent = '确认';
+  }
+
+  /* ---------------- rendering ---------------- */
+  function updateRails() {
+    $$('.sim-rail .ri').forEach(el => {
+      const p = el.dataset.focus.replace('rail-', '');
+      el.classList.toggle('selected', p === st.railSelected);
+    });
+  }
+  function showPage(name, anim) {
+    st.page = name;
+    const pages = $$('.sim-main > .sim-page');
+    pages.forEach(p => {
+      const active = p.dataset.page === name;
+      p.classList.toggle('active', active);
+      p.classList.remove('anim-rail', 'anim-push', 'anim-pop');
+      if (active && anim) {
+        void p.offsetWidth;
+        p.classList.add(anim === 'push' ? 'anim-push' : anim === 'pop' ? 'anim-pop' : 'anim-rail');
+      }
+    });
+    simScreen.classList.toggle('immersive', name === 'player');
+    // rail selected follows page entry for rail pages
+    if (['home', 'dynamic', 'search', 'profile'].includes(name)) st.railSelected = name;
+    updateRails();
+    updateChrome();
+    requestAnimationFrame(() => { placeAllInds(); });
+    setTimeout(() => { placeAllInds(); }, 200);
+    updateHomeCards();
+  }
+  function updateHomeTabs() {
+    $$('#homeTabs .sp-tab').forEach(t => t.classList.toggle('on', Number(t.dataset.idx) === st.homeTab));
+    updateInd('homeTabs', 'homeInd');
+    setTimeout(() => updateInd('homeTabs', 'homeInd'), 30);
+  }
+  function updateHomeCards() {
+    const titles = homeCardTitles[st.homeTab];
+    $$('.sim-page[data-page="home"] .hc-title').forEach((el, i) => {
+      if (titles && titles[i]) el.textContent = titles[i];
+      const card = el.closest('.sp-card');
+      if (card) {
+        const tabName = homeTabNames[st.homeTab];
+        card.dataset.label = '首页 · ' + tabName + ' · 第 ' + (i + 1) + ' 张卡片';
+      }
+    });
+  }
+  function updateDynChips() {
+    $$('.sp-page [data-action="dyn-chip"], .sim-page[data-page="dynamic"] [data-action="dyn-chip"]').forEach(c => {
+      c.classList.toggle('on', Number(c.dataset.idx) === st.dynFilter);
+    });
+  }
+  function updateSearchChips() {
+    $$('.sim-page[data-page="search"] [data-action="search-chip"]').forEach(c => {
+      c.classList.toggle('on', Number(c.dataset.idx) === st.searchType);
+    });
+  }
+  function updateSetCats() {
+    $$('#setCats .sp-cat').forEach(c => c.classList.toggle('on', Number(c.dataset.idx) === st.settingsCat));
+  }
+  function updatePlayerTabs() {
+    $$('#playerTabs .sp-tab').forEach(t => t.classList.toggle('on', Number(t.dataset.idx) === st.playerTab));
+    updateInd('playerTabs', 'playerInd');
+    const pane = $('#playerPane');
+    if (pane) pane.textContent = playerPaneTexts[st.playerTab];
+    setTimeout(() => updateInd('playerTabs', 'playerInd'), 30);
+  }
+
+  /* ---------------- operations ---------------- */
+  function ensureRailPage(page) {
+    // silently move to a rail page for a toolbar scenario
+    if (st.page === 'player') {
+      // leave player silently
+      simScreen.classList.remove('immersive');
+    }
+    st.overlay = null;
+    $('#simOverlay').classList.remove('on');
+    st.reader = false;
+    $('#readerLayer').classList.remove('on');
+    showPage(page, 'rail');
+    st.railSelected = page;
+    updateRails();
+    requestAnimationFrame(() => placeAllInds());
+    setTimeout(() => placeAllInds(), 200);
+  }
+
+  function navigateRail(page, fromToolbar) {
+    if (!['home', 'dynamic', 'search', 'profile'].includes(page)) return;
+    st.overlay = null;
+    $('#simOverlay').classList.remove('on');
+    st.reader = false;
+    $('#readerLayer').classList.remove('on');
+    showPage(page, 'rail');
+    st.railSelected = page;
+    updateRails();
+    updateChrome();
+    if (page === 'home') updateHomeTabs();
+    setFocus('rail-' + page);
+    log('点击侧栏「' + labelRail(page) + '」', '侧栏「' + labelRail(page) + '」（选中 + 焦点同项）', '侧栏点击/确认 → 焦点留在选中的 rail 项；↑↓ 只移动焦点，按 → 才进入内容');
+  }
+  function labelRail(page) {
+    return { home: '首页', dynamic: '动态', search: '搜索', profile: '个人' }[page] || page;
+  }
+
+  function primaryFor(page) {
+    if (page === 'home') return 'home-card-0';
+    if (page === 'dynamic') return 'dyn-card-0';
+    if (page === 'search') return 'search-back';
+    if (page === 'profile') return 'profile-row-0';
+    if (page === 'settings') return 'set-row-0';
+    return 'home-card-0';
+  }
+  function enterContent() {
+    if (st.page === 'player' || st.overlay || st.reader) { noopLog('从侧栏按 → 进入内容'); return; }
+    const page = st.page;
+    const target = primaryFor(page);
+    // 模拟 rail 聚焦状态（rail 锁释放）
+    st.focusId = 'rail-' + (page === 'settings' ? st.railSelected : page);
+    setFocus(target, true);
+    log('侧栏焦点 → 按 →', labelOf(target), '侧栏 → 进入内容：显式 primary 锚点（按页面声明），不依赖 Compose 几何搜索');
+  }
+
+  function clickHomeTab(idx) {
+    st.homeTab = idx;
+    updateHomeTabs();
+    updateHomeCards();
+    updateChrome();
+    setFocus('home-tab-' + idx);
+    log('点击首页「' + homeTabNames[idx] + '」tab', 'tab「' + homeTabNames[idx] + '」（选中 + 焦点）', '点击/确认 tab → 焦点留在该 tab；选中态更新，不自动跳进内容');
+  }
+  function r1HomeTab() {
+    if (st.page !== 'home' || st.overlay || st.reader) { noopLog('按 R1 切首页 tab'); return; }
+    const next = (st.homeTab + 1) % homeTabNames.length;
+    st.homeTab = next;
+    updateHomeTabs();
+    updateHomeCards();
+    setFocus('home-card-0', true);
+    log('按 R1 切到「' + homeTabNames[next] + '」', '首页 · ' + homeTabNames[next] + ' · 第 1 张卡片', 'L1/R1 切页面 tab → 切到新 tab 并进入其 primary；加载中先停 tab，就绪后只移动一次；用户已操作则不抢焦');
+  }
+  function setDynChip(idx) {
+    st.dynFilter = idx;
+    updateDynChips();
+    setFocus('dyn-chip-' + idx);
+    log('选择动态筛选「' + dynNames[idx] + '」', '筛选 chip「' + dynNames[idx] + '」', 'L1/R1 · L2/R2 或点击 chip → 焦点留在新选中的 chip；结果就绪不抢焦');
+  }
+  function setSearchChip(idx) {
+    st.searchType = idx;
+    updateSearchChips();
+    setFocus('search-chip-' + idx);
+    log('选择搜索类型「' + searchNames[idx] + '」', '类型 chip「' + searchNames[idx] + '」', '点击/确认类型 chip → 焦点留在该 chip；结果列表就绪不抢焦，用户按 ↓ 才进结果');
+  }
+
+  function setCat(idx) {
+    st.settingsCat = idx;
+    updateSetCats();
+    setFocus('set-cat-' + idx);
+    log('点击设置分类「' + setCatNames[idx] + '」', '分类「' + setCatNames[idx] + '」（选中 + 焦点）', '点击/A 分类 → 焦点留在分类项；按 →/A 才进入内容；L1/R1 才直接切分类并进入首行');
+  }
+
+  function openReader(cardId) {
+    const card = focusEl(cardId);
+    if (!card) { noopLog('打开动态卡片'); return; }
+    // ensure dynamic page visible
+    if (st.page !== 'dynamic') ensureRailPage('dynamic');
+    if (!focusEl(cardId)) { noopLog('打开动态卡片'); return; }
+    st.reader = true;
+    st.readerCard = cardId;
+    const titleEl = card.querySelector('.txt b');
+    if (titleEl) $('#readerAuthor').textContent = titleEl.textContent.replace(/\s*·.*$/, '');
+    const body = $('#readerBody');
+    const txt = card.querySelector('.txt');
+    if (body && txt) body.textContent = txt.textContent + '　焦点默认落在阅读层页头 tab；按 A（返回）回到原卡片；评论 tab 用 L1/R1 或点击切换。';
+    $('#readerLayer').classList.add('on');
+    $$('#readerTabs .sp-tab').forEach((t, i) => t.classList.toggle('on', i === 0));
+    updateInd('readerTabs', 'readerInd');
+    updateChrome();
+    setFocus('reader-tab-0', true);
+    log('点击/确认动态卡片「' + labelOf(cardId) + '」', '阅读层 · 「正文」tab', '打开详情层 → 新层自己的 primary（阅读层页头 tab）；当前列表卡片作为 opener 入栈');
+    setTimeout(() => { updateInd('readerTabs', 'readerInd'); repositionRing(false); }, 220);
+  }
+  function closeReader() {
+    if (!st.reader) { noopLog('按 A 返回（关阅读层）'); return; }
+    st.reader = false;
+    $('#readerLayer').classList.remove('on');
+    updateChrome();
+    let target = st.readerCard;
+    if (!focusEl(target)) target = 'dyn-card-0';
+    if (!focusEl(target)) target = 'dyn-chip-0';
+    setFocus(target, true);
+    log('按 A / 返回关闭阅读层', labelOf(target) + '（opener）', '返回列表 → 精确回到打开它的卡片，恢复滚动位置；无 delay，离场动画不被聚焦也不抢焦');
+  }
+
+  function openSettingsFromProfile() {
+    if (st.page !== 'profile') ensureRailPage('profile');
+    st.overlay = null; $('#simOverlay').classList.remove('on');
+    showPage('settings', 'push');
+    st.railSelected = 'profile';
+    updateRails();
+    updateSetCats();
+    requestAnimationFrame(() => placeAllInds());
+    setTimeout(() => placeAllInds(), 200);
+    setFocus('set-row-0', true);
+    log('个人页确认「设置」', '设置 · 当前分类首行', 'Push 新页面 → 新页 primary（设置首行）；opener（个人页「设置」行）入栈'); 
+  }
+  function popSettings() {
+    if (st.page !== 'settings') { noopLog('设置返回（A）'); return; }
+    showPage('profile', 'pop');
+    st.railSelected = 'profile';
+    updateRails();
+    setFocus('profile-row-8', true);
+    log('按 A / 返回个人页', '个人页 · 「设置」入口行（opener）', 'Pop → 首帧直接恢复 opener 焦点；NavHost 不先闪到「观看历史」，保留原滚动位置');
+  }
+
+  function openPlayer(cardId) {
+    if (st.page !== 'player') {
+      st.playerReturnPage = st.page;
+      st.playerReturnCard = cardId;
+    }
+    st.reader = false; $('#readerLayer').classList.remove('on');
+    st.overlay = null; $('#simOverlay').classList.remove('on');
+    showPage('player', 'push');
+    updatePlayerTabs();
+    setFocus('player-play', true);
+    log('确认卡片进入播放', '播放器 · 播放/暂停键', '进入播放器 → primary 为播放键；来源页面与卡片（opener）入栈，供退出恢复');
+    setTimeout(() => repositionRing(false), 240);
+  }
+  function popPlayer() {
+    if (st.page !== 'player') { noopLog('退出播放页（A）'); return; }
+    const backPage = st.playerReturnPage || 'home';
+    const card = st.playerReturnCard;
+    showPage(backPage, 'pop');
+    if (backPage === 'profile' || backPage === 'settings') st.railSelected = backPage;
+    if (backPage === 'search') updateSearchChips();
+    updateRails();
+    let target = card;
+    if (!focusEl(target)) target = primaryFor(backPage);
+    setFocus(target, true);
+    log('按 A / 退出播放器', labelOf(target) + '（opener）', '退出播放器 → 精确回到来源列表的打开项 + 原滚动位置；相关推荐连续切换不改来源栈');
+  }
+
+  function openGear() {
+    if (st.page !== 'player') {
+      // 自动进入播放页以便演示
+      openPlayer('home-card-2');
+    }
+    st.overlay = 'gear';
+    $('#simOverlay').classList.add('on');
+    updateChrome();
+    setFocus('ov-row-0', true);
+    log('点击齿轮 / START 打开播放设置', '浮层首行「显示弹幕」', '打开浮层 → 焦点落在当前选中值 / 首个可操作项；浮层独占焦点，背景不可聚焦；不等待 80ms');
+    setTimeout(() => repositionRing(false), 180);
+  }
+  function closeOverlay() {
+    if (!st.overlay) { noopLog('关闭浮层（A）'); return; }
+    st.overlay = null;
+    $('#simOverlay').classList.remove('on');
+    updateChrome();
+    setFocus('player-gear', true);
+    log('按 A / 返回关闭浮层', '播放器 · 齿轮按钮（opener）', '关闭浮层 → 同步回到触发控件；离场动画层不可聚焦、不抢焦；嵌套只关顶层');
+  }
+  function clickOverlayRow(id) {
+    setFocus(id);
+    log('点击浮层行「' + labelOf(id) + '」', labelOf(id), '点击/确认浮层行 → 焦点留在该行；值选择类弹窗选中即关闭并同步回 opener');
+  }
+  function clickPlayerTab(idx) {
+    st.playerTab = idx;
+    updatePlayerTabs();
+    setFocus('player-tab-' + idx);
+    log('点击右栏「' + ['简介', '评论', '分P', '推荐'][idx] + '」tab', '右栏 tab「' + ['简介', '评论', '分P', '推荐'][idx] + '」', '点击/确认右栏 tab → 焦点留在该 tab（不跨区）；从 chips 按右才进入右栏内容');
+  }
+  function clickReaderTab(idx) {
+    $$('#readerTabs .sp-tab').forEach((t, i) => t.classList.toggle('on', i === idx));
+    updateInd('readerTabs', 'readerInd');
+    setFocus('reader-tab-' + idx);
+    log('切换阅读层「' + (idx === 0 ? '正文' : '评论') + '」tab', '阅读层 tab「' + (idx === 0 ? '正文' : '评论') + '」', '阅读层内 tab 点击/确认 → 焦点留在 tab；按 A 仍先回列表（评论 tab 内先回正文）');
+  }
+
+  function deleteCard() {
+    if (st.page !== 'dynamic') ensureRailPage('dynamic');
+    if (st.reader) { st.reader = false; $('#readerLayer').classList.remove('on'); }
+    if (st.overlay) { st.overlay = null; $('#simOverlay').classList.remove('on'); }
+    updateChrome();
+    const list = $('#dynList');
+    if (!list) return;
+    let cards = $$('.dyn-card', list);
+    if (cards.length === 0) {
+      list.innerHTML = dynListInit;
+      cards = $$('.dyn-card', list);
+    }
+    // 删除第 2 张（若只剩 1 张则删当前聚焦卡片/首张）
+    let idx = cards.length > 1 ? 1 : 0;
+    const card = cards[idx];
+    const next = cards[idx + 1] || null;
+    const prev = cards[idx - 1] || null;
+    const cardLabel = card.dataset.label || '动态卡片';
+    card.classList.add('is-removing');
+    let target;
+    let rule;
+    if (cards.length - 1 === 0) {
+      target = 'dyn-chip-0';
+      rule = '删除唯一一项 → 空态回退到筛选/主操作；不留在已删除节点';
+    } else if (next) {
+      target = next.dataset.focus;
+      rule = '删除当前项 → 焦点移到同索引下一项（' + (next.dataset.label || '下一项') + '）；不跳回第一项';
+    } else {
+      target = prev.dataset.focus;
+      rule = '删除最后一项 → 焦点移到上一项；不跳回第一项';
+    }
+    setFocus(target, true);
+    log('删除动态卡片「' + cardLabel + '」', labelOf(target), rule);
+    setTimeout(() => { card.remove(); if (st.focusId === target) repositionRing(false); }, 160);
+  }
+
+  function resetSim() {
+    st.page = 'home'; st.railSelected = 'home'; st.overlay = null; st.reader = false;
+    st.readerCard = null; st.homeTab = 1; st.dynFilter = 0; st.searchType = 0;
+    st.settingsCat = 0; st.playerTab = 0; st.focusId = 'rail-home';
+    st.playerReturnPage = 'home'; st.playerReturnCard = 'home-card-2';
+    $('#simOverlay').classList.remove('on');
+    $('#readerLayer').classList.remove('on');
+    const list = $('#dynList');
+    if (list) list.innerHTML = dynListInit;
+    updateHomeTabs(); updateHomeCards(); updateDynChips(); updateSearchChips(); updateSetCats(); updatePlayerTabs();
+    showPage('home', 'pop');
+    updateRails();
+    updateChrome();
+    placeAllInds();
+    setFocus('rail-home', true);
+    updateNow('rail-home', '已重置：焦点在侧栏「首页」（选中 + 焦点同项）；可按右侧按钮或点击画面控件继续。');
+    log('重置模拟器', '侧栏「首页」（选中 + 焦点同项）', '回到初始状态');
+    setTimeout(() => placeAllInds(), 200);
+  }
+
+  /* ---------------- event wiring ---------------- */
+  simScreen.addEventListener('click', e => {
+    if (e.target.closest('#simScrim')) { closeOverlay(); return; }
+    const el = e.target.closest('[data-focus]');
+    if (!el || !simScreen.contains(el)) return;
+    if (st.overlay && !el.closest('#simOverlay')) return;
+    const id = el.dataset.focus;
+    const action = el.dataset.action || 'noop';
+    const isRail = el.closest('.sim-rail');
+    if (isRail) {
+      if (el.closest('.sim-rail').classList.contains('selected') && st.page === id.replace('rail-', '')) {
+        // clicking already-selected rail keeps focus on it
+        setFocus(id);
+        log('点击侧栏「' + labelRail(id.replace('rail-', '')) + '」', labelOf(id), '侧栏点击当前项 → 焦点留在该 rail 项；按 → 进入内容');
+      } else {
+        navigateRail(id.replace('rail-', ''));
+      }
+      return;
+    }
+    if (st.reader && !el.closest('#readerLayer')) {
+      // 阅读层打开时主内容不可操作（rail 除外）
+      return;
+    }
+    if (action === 'home-tab') { setFocus(id, true); clickHomeTab(Number(el.dataset.idx)); return; }
+    if (action === 'dyn-chip') { setDynChip(Number(el.dataset.idx)); return; }
+    if (action === 'search-chip') { setSearchChip(Number(el.dataset.idx)); return; }
+    if (action === 'open-reader') { openReader(id); return; }
+    if (action === 'open-settings') { setFocus(id, true); openSettingsFromProfile(); return; }
+    if (action === 'settings-back') { popSettings(); return; }
+    if (action === 'open-player') { setFocus(id, true); openPlayer(id); return; }
+    if (action === 'pop-player') { popPlayer(); return; }
+    if (action === 'open-gear') { setFocus(id, true); openGear(); return; }
+    if (action === 'player-tab') { clickPlayerTab(Number(el.dataset.idx)); return; }
+    if (action === 'reader-tab') { clickReaderTab(Number(el.dataset.idx)); return; }
+    if (action === 'ov-row') { clickOverlayRow(id); return; }
+    if (action === 'set-cat') { setFocus(id, true); setCat(Number(el.dataset.idx)); return; }
+    if (action === 'noop') {
+      setFocus(id);
+      log('点击 / 聚焦「' + labelOf(id) + '」', labelOf(id), '触摸点击可聚焦控件 → 焦点环同步落到被点控件；纯滚动不改焦点');
+      return;
+    }
+    if (action === 'rail') return;
+  });
+
+  $$('[data-op]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const op = btn.dataset.op;
+      if (op === 'rail-dynamic') {
+        if (st.page === 'player') { // leave player silently
+          st.page = 'home';
+          simScreen.classList.remove('immersive');
+        }
+        navigateRail('dynamic');
+      } else if (op === 'enter-content') {
+        if (st.page === 'player') { noopLog('从侧栏按 → 进入内容'); return; }
+        if (st.overlay || st.reader) { noopLog('从侧栏按 → 进入内容'); return; }
+        // put focus on the rail item first (silent), then enter
+        st.focusId = 'rail-' + (st.page === 'settings' ? st.railSelected : st.page);
+        enterContent();
+      } else if (op === 'home-tab-click') {
+        ensureRailPage('home');
+        updateHomeTabs();
+        clickHomeTab(2);
+      } else if (op === 'home-tab-r1') {
+        ensureRailPage('home');
+        r1HomeTab();
+      } else if (op === 'dyn-r2') {
+        ensureRailPage('dynamic');
+        setDynChip((st.dynFilter + 1) % dynNames.length);
+      } else if (op === 'search-chip') {
+        ensureRailPage('search');
+        setSearchChip((st.searchType + 1) % searchNames.length);
+      } else if (op === 'open-reader') {
+        ensureRailPage('dynamic');
+        const cards = $$('.dyn-card', $('#dynList'));
+        const card = cards[1] || cards[0];
+        if (card) openReader(card.dataset.focus);
+      } else if (op === 'close-reader') {
+        closeReader();
+      } else if (op === 'profile-settings') {
+        ensureRailPage('profile');
+        openSettingsFromProfile();
+      } else if (op === 'settings-back') {
+        popSettings();
+      } else if (op === 'home-player') {
+        ensureRailPage('home');
+        openPlayer('home-card-2');
+      } else if (op === 'player-back') {
+        popPlayer();
+      } else if (op === 'gear-open') {
+        if (st.page !== 'player') openPlayer('home-card-2');
+        openGear();
+      } else if (op === 'gear-close') {
+        closeOverlay();
+      } else if (op === 'delete-card') {
+        deleteCard();
+      } else if (op === 'reset') {
+        resetSim();
+      }
+    });
+  });
+
+  window.addEventListener('resize', () => {
+    placeAllInds();
+    repositionRing(false);
+  });
+
+  /* ---------------- init ---------------- */
+  updateHomeTabs();
+  updateHomeCards();
+  updateDynChips();
+  updateSearchChips();
+  updateSetCats();
+  updatePlayerTabs();
+  updateRails();
+  updateChrome();
+  placeAllInds();
+  setTimeout(() => {
+    placeAllInds();
+    setFocus('rail-home', true);
+    updateNow('rail-home', '初始状态：侧栏「首页」同时是选中项与焦点项。点击右侧按钮或画面控件开始验证。');
+  }, 80);
+})();
+</script>
+</body>
+</html>
+

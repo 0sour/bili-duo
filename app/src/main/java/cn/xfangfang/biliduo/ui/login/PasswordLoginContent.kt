@@ -62,9 +62,12 @@ fun PasswordLoginContent(
     }
 
     LaunchedEffect(Unit) {
-        delay(100)
         // A: focus the account field, but the read-only gate keeps the IME shut.
-        runCatching { usernameFocus.requestFocus() }
+        cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady(
+            usernameFocus,
+            cn.xfangfang.biliduo.ui.duo.DuoFocusController.interactionEpoch(),
+            allowRailLocked = true,
+        )
     }
 
     fun loginWithCaptcha(challenge: String, validate: String, seccode: String) {

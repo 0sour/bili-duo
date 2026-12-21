@@ -28,8 +28,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,11 +59,28 @@ import cn.xfangfang.biliduo.ui.duo.duoGridVertical
 import cn.xfangfang.biliduo.ui.duo.duoTabCycling
 import cn.xfangfang.biliduo.ui.duo.rememberGridFocusNavigator
 import cn.xfangfang.biliduo.ui.duo.requestPageFocus
+import cn.xfangfang.biliduo.ui.duo.DuoFocusController
+import cn.xfangfang.biliduo.ui.duo.DuoPageFocusGate
+import cn.xfangfang.biliduo.ui.duo.RegisterDuoPrimaryFocus
+import cn.xfangfang.biliduo.ui.duo.requestDuoFocusWhenReady
 import cn.xfangfang.biliduo.ui.top.TopAmbientUi
 import cn.xfangfang.biliduo.ui.top.TopGlyph
 import cn.xfangfang.biliduo.ui.top.TopPreviewUi
 import cn.xfangfang.biliduo.util.fixPic
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import cn.xfangfang.biliduo.ui.duo.duoPressEffect
+import cn.xfangfang.biliduo.ui.duo.DuoAnimatedTabContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableStateMapOf
+import cn.xfangfang.biliduo.ui.duo.DuoSlidingIndicator
+import cn.xfangfang.biliduo.ui.duo.DuoMotion
 
 @Composable
 fun MyFollowsScreen(
@@ -81,6 +100,16 @@ fun MyFollowsScreen(
     val navigator = rememberGridFocusNavigator(4, gridState, firstItemFocus)
     val retryFocus = remember { FocusRequester() }
     val typeFocuses = remember { List(2) { FocusRequester() } }
+    val entryEpoch = remember { DuoFocusController.interactionEpoch() }
+    var listFocusEpoch by remember { mutableLongStateOf(-1L) }
+    var pendingTypeFocus by remember { mutableStateOf(false) }
+    var pendingTypeEpoch by remember { mutableLongStateOf(-1L) }
+    var chipOwnsFocus by remember { mutableStateOf(false) }
+    var lastFocusedKey by rememberSaveable { mutableStateOf<Long?>(null) }
+    RegisterDuoPrimaryFocus(
+        "myfollows_primary",
+        if (ui.items.isNotEmpty()) firstItemFocus else retryFocus,
+    )
 
     LaunchedEffect(loggedIn) {
         if (loggedIn) viewModel.load()
@@ -105,18 +134,35 @@ fun MyFollowsScreen(
             )
         }
     }
-    LaunchedEffect(ui.isLoading, ui.type) {
-        if (ui.items.isNotEmpty() && !ui.isLoading) {
-            delay(80)
-            runCatching { firstItemFocus.requestPageFocus() }
+    LaunchedEffect(ui.isLoading, ui.type, ui.items.size, ui.error) {
+        if (!ui.isLoading) {
+            if (pendingTypeFocus) {
+                val epoch = if (pendingTypeEpoch >= 0L) {
+                    pendingTypeEpoch
+                } else {
+                    DuoFocusController.interactionEpoch()
+                }
+                pendingTypeFocus = false
+                pendingTypeEpoch = -1L
+                requestDuoFocusWhenReady(typeFocuses.getOrNull(ui.type - 1), epoch)
+            } else if (ui.items.isNotEmpty() && !chipOwnsFocus) {
+                val epoch = if (listFocusEpoch >= 0L) listFocusEpoch else entryEpoch
+                if (!DuoPageFocusGate.railLocked) {
+                    val savedIndex = lastFocusedKey?.let { key ->
+                        ui.items.indexOfFirst { it.seasonId == key }
+                    } ?: -1
+                    if (savedIndex > 0) {
+                        navigator.focus(savedIndex, ui.items.size)
+                    } else {
+                        requestDuoFocusWhenReady(firstItemFocus, epoch)
+                    }
+                }
+                listFocusEpoch = -1L
+            } else if (ui.items.isEmpty() && (!loggedIn || ui.error != null)) {
+                requestDuoFocusWhenReady(retryFocus, entryEpoch)
+            }
         }
         if (ui.items.isEmpty()) onFocusCleared()
-    }
-    LaunchedEffect(ui.error, ui.items.isEmpty()) {
-        if (ui.error != null && ui.items.isEmpty()) {
-            delay(80)
-            runCatching { retryFocus.requestPageFocus() }
-        }
     }
 
     val lastVisible by remember {
@@ -133,8 +179,18 @@ fun MyFollowsScreen(
             .fillMaxSize()
             .background(DuoPalette.Bg)
             .duoTabCycling(
-                onPreviousTab = { viewModel.selectType(if (ui.type == 1) 2 else 1) },
-                onNextTab = { viewModel.selectType(if (ui.type == 1) 2 else 1) },
+                onPreviousTab = {
+                    chipOwnsFocus = true
+                    pendingTypeEpoch = DuoFocusController.interactionEpoch()
+                    pendingTypeFocus = true
+                    viewModel.selectType(if (ui.type == 1) 2 else 1)
+                },
+                onNextTab = {
+                    chipOwnsFocus = true
+                    pendingTypeEpoch = DuoFocusController.interactionEpoch()
+                    pendingTypeFocus = true
+                    viewModel.selectType(if (ui.type == 1) 2 else 1)
+                },
             ),
     ) {
         DuoPageHeader(
@@ -146,44 +202,80 @@ fun MyFollowsScreen(
                         icon = Icons.Default.Refresh,
                         contentDescription = "刷新追番",
                         tint = DuoPalette.Text,
-                        onClick = viewModel::refresh,
+                        onClick = {
+                            chipOwnsFocus = false
+                            listFocusEpoch = DuoFocusController.interactionEpoch()
+                            viewModel.refresh()
+                        },
                     )
                 }
             },
         )
 
         if (loggedIn) {
-            Row(
-                modifier = Modifier
+            val tabRects = remember { mutableStateMapOf<Int, Rect>() }
+            var tabOrigin by remember { mutableStateOf(Offset.Zero) }
+            val selectedTypeIndex = if (ui.type == 2) 1 else 0
+            Box(
+                Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .height(42.dp)
+                    .padding(horizontal = 12.dp)
+                    .onGloballyPositioned { tabOrigin = it.positionInRoot() }
             ) {
-                FollowTypeChip(
-                    text = "番剧",
-                    active = ui.type == 1,
-                    focusRequester = typeFocuses[0],
-                    onClick = { viewModel.selectType(1) },
-                )
-                FollowTypeChip(
-                    text = "影视",
-                    active = ui.type == 2,
-                    focusRequester = typeFocuses[1],
-                    onClick = { viewModel.selectType(2) },
-                )
-                Spacer(Modifier.weight(1f))
-                if (ui.isLoading || ui.isLoadingMore) {
-                    CircularProgressIndicator(
-                        color = DuoPalette.Pink,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp),
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FollowTypeTab(
+                        text = "番剧",
+                        active = ui.type == 1,
+                        focusRequester = typeFocuses[0],
+                        modifier = Modifier.onGloballyPositioned { tabRects[0] = it.boundsInRoot() },
+                        onClick = {
+                            chipOwnsFocus = true
+                            pendingTypeEpoch = DuoFocusController.interactionEpoch()
+                            pendingTypeFocus = true
+                            viewModel.selectType(1)
+                        },
                     )
+                    Spacer(Modifier.width(22.dp))
+                    FollowTypeTab(
+                        text = "影视",
+                        active = ui.type == 2,
+                        focusRequester = typeFocuses[1],
+                        modifier = Modifier.onGloballyPositioned { tabRects[1] = it.boundsInRoot() },
+                        onClick = {
+                            chipOwnsFocus = true
+                            pendingTypeEpoch = DuoFocusController.interactionEpoch()
+                            pendingTypeFocus = true
+                            viewModel.selectType(2)
+                        },
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (ui.isLoading || ui.isLoadingMore) {
+                        CircularProgressIndicator(
+                            color = DuoPalette.Pink,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
+                DuoSlidingIndicator(
+                    bounds = tabRects[selectedTypeIndex],
+                    containerOrigin = tabOrigin,
+                    color = DuoPalette.Pink,
+                    modifier = Modifier.align(Alignment.TopStart),
+                    height = 2.dp,
+                    bottomInset = 0.dp,
+                )
             }
         }
 
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        DuoAnimatedTabContent(
+            tabKey = ui.type,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
             when {
                 !loggedIn -> DuoEmptyState(
                     title = "登录后查看追番",
@@ -235,7 +327,12 @@ fun MyFollowsScreen(
                                 navigator.requester(index)
                             },
                             onFocusChanged = { focused ->
-                                if (focused) onVideoFocused(item.toTopPreview()) else onFocusCleared()
+                                if (focused) {
+                                    lastFocusedKey = item.seasonId
+                                    onVideoFocused(item.toTopPreview())
+                                } else {
+                                    onFocusCleared()
+                                }
                             },
                             onClick = { onPgcClick(item.seasonId) },
                         )
@@ -247,29 +344,34 @@ fun MyFollowsScreen(
 }
 
 @Composable
-private fun FollowTypeChip(
+private fun FollowTypeTab(
     text: String,
     active: Boolean,
     focusRequester: FocusRequester,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
+    val pressSource = remember { MutableInteractionSource() }
+    val tabText by animateColorAsState(
+        targetValue = if (active) DuoPalette.Pink else DuoPalette.Secondary,
+        animationSpec = tween(DuoMotion.STATE_MS),
+        label = "followTypeTabText",
+    )
     Box(
-        modifier = Modifier
+        modifier = modifier
+            .height(34.dp)
             .focusRequester(focusRequester)
-            .onFocusChanged { focused = it.isFocused }
-            .duoFocusRing(RoundedCornerShape(8.dp), focused = focused)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (active) DuoPalette.Pink.copy(alpha = 0.18f) else DuoPalette.Surface)
-            .duoClickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .duoFocusRing(RoundedCornerShape(6.dp))
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
+            .padding(horizontal = 1.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            color = if (active) DuoPalette.Pink else DuoPalette.Secondary,
-            fontSize = 11.sp,
-            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+            color = tabText,
+            fontSize = 12.5.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
         )
     }
 }
@@ -284,6 +386,7 @@ private fun FollowCard(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val pressSource = remember { MutableInteractionSource() }
     val progress = item.progress.orEmpty().takeUnless { it == "-" }.orEmpty()
     val newEp = item.newEp?.indexShow.orEmpty()
     Column(
@@ -295,7 +398,8 @@ private fun FollowCard(
                 focused = it.isFocused
                 onFocusChanged(it.hasFocus)
             }
-            .duoClickable(onClick = onClick)
+            .duoPressEffect(pressSource)
+            .duoClickable(enabled = true, interactionSource = pressSource, onClick = onClick)
             .padding(vertical = 7.dp),
     ) {
         Column(
