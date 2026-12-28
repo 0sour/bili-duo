@@ -8,6 +8,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GamepadStyleTest {
+    @Test
+    fun independentOverridesApplyAfterStyleNormalization() {
+        for (style in GamepadStyle.entries) {
+            for (functions in listOf(false, true)) for (labels in listOf(false, true)) {
+                val a = KeyEvent.KEYCODE_BUTTON_A
+                val b = KeyEvent.KEYCODE_BUTTON_B
+                val flip = (style == GamepadStyle.RETRO) xor functions
+                assertEquals(if (flip) b else a, GamepadStyleStore.swapAB(style.normalizeFaceKey(a), functions))
+                assertEquals(if (flip) a else b, GamepadStyleStore.swapAB(style.normalizeFaceKey(b), functions))
+                val confirm = if (style.isSony) "✕" else "B"
+                val back = if (style.isSony) "○" else "A"
+                assertEquals(if (labels) back else confirm, style.confirmHint(labels))
+                assertEquals(if (labels) confirm else back, style.backHint(labels))
+            }
+        }
+    }
+
+    @Test
+    fun swapLeavesOtherButtonsAlone() {
+        for (code in listOf(KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y,
+            KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_UP)) {
+            assertEquals(code, GamepadStyleStore.swapAB(code, true))
+        }
+    }
+
 
     @Test
     fun `xbox style keeps canonical face keycodes`() {

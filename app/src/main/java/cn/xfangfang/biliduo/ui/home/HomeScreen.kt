@@ -370,7 +370,7 @@ fun HomeScreen(
         refreshEpoch = -1L
     }
 
-    // START on a focused recommend card opens "not interested". The hint only
+    // SELECT on a focused recommend card opens "not interested". The hint only
     // appears while a card actually owns focus.
     DisposableEffect(session, state.tab, focusedRecommendItem?.bvid, dislikeTarget, gamepadStyle) {
         when {
@@ -381,7 +381,7 @@ fun HomeScreen(
                 )
             state.tab == HomeTab.RECOMMEND && focusedRecommendItem != null ->
                 session.setHintOverride(
-                    "START 不感兴趣 · ${gamepadStyle.actionLabel} 刷新 · L1/R1 切标签"
+                    "SELECT 不感兴趣 · ${gamepadStyle.actionLabel} 刷新 · L1/R1 切标签"
                 )
             else -> session.setHintOverride(null)
         }
@@ -497,7 +497,7 @@ fun HomeScreen(
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val keyCode = event.nativeKeyEvent.keyCode
                 if (event.nativeKeyEvent.repeatCount == 0 &&
-                    (keyCode == android.view.KeyEvent.KEYCODE_BUTTON_START ||
+                    (keyCode == android.view.KeyEvent.KEYCODE_BUTTON_SELECT ||
                         keyCode == android.view.KeyEvent.KEYCODE_MENU) &&
                     state.tab == HomeTab.RECOMMEND
                 ) {
@@ -1702,7 +1702,8 @@ private fun LiveRoomCard(
                 .duoFocusRing(shape, focused = focused)
                 .duoPressEffect(pressSource)
                 .clip(shape)
-                .background(HomeCardBg),
+                .background(HomeCardBg)
+                .then(if (DuoTheme.colors.isDark) Modifier else Modifier.border(1.dp, DuoTheme.colors.outline, shape)),
         ) {
             Box(
                 modifier = Modifier
@@ -1860,7 +1861,13 @@ private fun PgcSeasonCard(
                 .fillMaxWidth()
                 .duoFocusRing(RoundedCornerShape(6.dp), focused = focused)
                 .duoPressEffect(pressSource)
-                .padding(2.dp),
+                .then(
+                    if (DuoTheme.colors.isDark) Modifier.padding(2.dp)
+                    else Modifier
+                        .background(HomeCardBg, RoundedCornerShape(6.dp))
+                        .border(1.dp, DuoTheme.colors.outline, RoundedCornerShape(6.dp))
+                        .padding(5.dp)
+                ),
         ) {
             Box(
                 modifier = Modifier
@@ -2020,7 +2027,13 @@ private fun HomeVideoCard(
                 .fillMaxWidth()
                 .duoFocusRing(RoundedCornerShape(6.dp), focused = focused)
                 .duoPressEffect(pressSource)
-                .padding(2.dp),
+                .then(
+                    if (DuoTheme.colors.isDark) Modifier.padding(2.dp)
+                    else Modifier
+                        .background(HomeCardBg, RoundedCornerShape(6.dp))
+                        .border(1.dp, DuoTheme.colors.outline, RoundedCornerShape(6.dp))
+                        .padding(5.dp)
+                ),
         ) {
             Box(
                 modifier = Modifier

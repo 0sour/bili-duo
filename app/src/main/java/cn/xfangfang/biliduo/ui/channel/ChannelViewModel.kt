@@ -20,6 +20,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
 enum class ChannelViewMode { VIDEOS, SEASONS, SEASON_DETAIL, SEARCH }
@@ -31,6 +35,8 @@ data class ChannelUiState(
     val error: String? = null,
     val currentPage: Int = 1,
     val hasMore: Boolean = true,
+    val pageFailed: Boolean = false,
+    val searching: Boolean = false,
     val loadingMore: Boolean = false,
     val spaceAccInfo: SpaceAccInfo? = null,
     val userCard: UserCardData? = null,
@@ -59,6 +65,18 @@ class ChannelViewModel(
     private val _uiState = MutableStateFlow(ChannelUiState())
     val uiState: StateFlow<ChannelUiState> = _uiState.asStateFlow()
 
+    private var detailJob: Job? = null
+    private var searchJob: Job? = null
+    private var lastSeason: Pair<Long, String?>? = null
+
+    fun retrySeason() {
+        when (_uiState.value.viewMode) {
+            ChannelViewMode.SEASONS -> loadSeasons()
+            ChannelViewMode.SEASON_DETAIL -> lastSeason?.let { openSeason(it.first, it.second) }
+            else -> Unit
+        }
+    }
+
     fun retry() {
         val mid = _uiState.value.mid
         if (mid == 0L) return
@@ -68,6 +86,8 @@ class ChannelViewModel(
 
     fun load(mid: Long) {
         if (mid == _uiState.value.mid) return
+        viewModelScope.coroutineContext.cancelChildren()
+        lastSeason = null
         val isLoggedIn = BilibiliApi.loginCookies.isNotEmpty()
         Log.d(BilibiliApp.TAG, "ChannelVM: load mid=$mid isLoggedIn=$isLoggedIn")
         viewModelScope.launch {
@@ -77,7 +97,7 @@ class ChannelViewModel(
                 isLoggedIn = isLoggedIn,
                 followStatusLoading = isLoggedIn
             )
-            repository.getUserVideos(mid)
+            repository.getUserVideos(mid).also { ensureActive() }
                 .onSuccess { (videos, page) ->
                     Log.d(BilibiliApp.TAG, "ChannelVM: loaded ${videos.size} videos")
                     val defaultInfo = videos.firstOrNull()?.let { video ->
@@ -89,7 +109,7 @@ class ChannelViewModel(
                             attribute = 0
                         )
                     }
-                    _uiState.value = ChannelUiState(
+                    _uiState.value = _uiState.value.copy(
                         mid = mid,
                         videos = videos,
                         spaceAccInfo = defaultInfo,
@@ -98,17 +118,18 @@ class ChannelViewModel(
                         hasMore = page?.let { it.pn * it.ps < it.count } ?: false,
                         isLoggedIn = isLoggedIn
                     )
-                    loadSpaceInfo(mid)
                 }
                 .onFailure { e ->
                     Log.e(BilibiliApp.TAG, "ChannelVM: load failed", e)
-                    _uiState.value = ChannelUiState(mid = mid, error = e.message, isLoggedIn = isLoggedIn)
+                    _uiState.value = _uiState.value.copy(error = e.message ?: "加载失败", isLoading = false)
                 }
+            // The profile and collections remain accessible even when videos fail.
+            loadSpaceInfo(mid)
         }
     }
 
     private suspend fun loadSpaceInfo(mid: Long) {
-        repository.getUserCard(mid)
+        repository.getUserCard(mid).also { currentCoroutineContext().ensureActive() }
             .onSuccess { card ->
                 val info = card.card?.let {
                     SpaceAccInfo(mid = it.mid, name = it.name, face = it.face, sign = it.sign, attribute = 0)
@@ -123,7 +144,7 @@ class ChannelViewModel(
             .onFailure {
                 Log.e(BilibiliApp.TAG, "ChannelVM: loadSpaceInfo failed", it)
             }
-        repository.getDynamicSpaceFeed(mid)
+        repository.getDynamicSpaceFeed(mid).also { currentCoroutineContext().ensureActive() }
             .onSuccess { feed ->
                 _uiState.value = _uiState.value.copy(
                     moments = feed.items.orEmpty()
@@ -136,7 +157,7 @@ class ChannelViewModel(
             }
         withContext(NonCancellable) {
             repository.checkRelation(mid)
-        }
+        }.also { currentCoroutineContext().ensureActive() }
             .onSuccess { followed ->
                 _uiState.value = _uiState.value.copy(
                     isFollowed = followed,
@@ -155,7 +176,7 @@ class ChannelViewModel(
         _uiState.value = state.copy(isTogglingFollow = true)
         viewModelScope.launch {
             val act = if (state.isFollowed) 2 else 1
-            repository.modifyRelation(fid = state.mid, act = act)
+            repository.modifyRelation(fid = state.mid, act = act).also { ensureActive() }
                 .onSuccess {
                     _uiState.value = _uiState.value.copy(
                         isFollowed = !state.isFollowed,
@@ -171,21 +192,21 @@ class ChannelViewModel(
 
     fun loadMore() {
         val state = _uiState.value
-        if (state.loadingMore || !state.hasMore) return
+        if (state.isLoading || state.error != null || state.loadingMore || !state.hasMore) return
         val nextPage = state.currentPage + 1
         viewModelScope.launch {
-            _uiState.value = state.copy(loadingMore = true)
-            repository.getUserVideos(state.mid, page = nextPage)
+            _uiState.value = state.copy(loadingMore = true, pageFailed = false)
+            repository.getUserVideos(state.mid, page = nextPage).also { ensureActive() }
                 .onSuccess { (videos, page) ->
                     _uiState.value = _uiState.value.copy(
-                        videos = _uiState.value.videos + videos,
+                        videos = (_uiState.value.videos + videos).distinctBy { it.bvid },
                         currentPage = nextPage,
                         hasMore = page?.let { it.pn * it.ps < it.count } ?: false,
                         loadingMore = false
                     )
                 }
                 .onFailure {
-                    _uiState.value = _uiState.value.copy(loadingMore = false)
+                    _uiState.value = _uiState.value.copy(loadingMore = false, pageFailed = true)
                 }
         }
     }
@@ -202,6 +223,7 @@ class ChannelViewModel(
     }
 
     private fun loadSeasons() {
+        if (_uiState.value.isLoadingSeasons) return
         val mid = _uiState.value.mid
         _uiState.value = _uiState.value.copy(isLoadingSeasons = true, seasonError = null)
         viewModelScope.launch {
@@ -209,11 +231,11 @@ class ChannelViewModel(
             var page = 1
             var hasMore = true
             while (hasMore) {
-                val result = repository.getSpaceSeasons(mid, page)
+                val result = repository.getSpaceSeasons(mid, page).also { ensureActive() }
                 if (result.isFailure) {
                     _uiState.value = _uiState.value.copy(
                         isLoadingSeasons = false,
-                        seasonError = result.exceptionOrNull()?.message
+                        seasonError = result.exceptionOrNull()?.message ?: "加载失败"
                     )
                     return@launch
                 }
@@ -227,15 +249,20 @@ class ChannelViewModel(
     }
 
     fun openSeason(seasonId: Long, firstBvid: String? = null) {
+        if (_uiState.value.isLoadingSeason && lastSeason?.first == seasonId) return
+        detailJob?.cancel()
+        lastSeason = seasonId to firstBvid
         val mid = _uiState.value.mid
         _uiState.value = _uiState.value.copy(
             viewMode = ChannelViewMode.SEASON_DETAIL,
+            seasonVideos = emptyList(),
+            seasonMeta = null,
             isLoadingSeason = true,
             seasonError = null
         )
-        viewModelScope.launch {
+        detailJob = viewModelScope.launch {
             if (!firstBvid.isNullOrBlank()) {
-                repository.getSeasonArchivesViaView(firstBvid)
+                repository.getSeasonArchivesViaView(firstBvid).also { ensureActive() }
                     .onSuccess { (videos, meta) ->
                         _uiState.value = _uiState.value.copy(
                             seasonVideos = videos,
@@ -244,10 +271,10 @@ class ChannelViewModel(
                         )
                     }
                     .onFailure { e ->
-                        _uiState.value = _uiState.value.copy(isLoadingSeason = false, seasonError = e.message)
+                        _uiState.value = _uiState.value.copy(isLoadingSeason = false, seasonError = e.message ?: "加载失败")
                     }
             } else {
-                repository.getSeasonArchives(mid, seasonId)
+                repository.getSeasonArchives(mid, seasonId).also { ensureActive() }
                     .onSuccess { data ->
                         _uiState.value = _uiState.value.copy(
                             seasonVideos = data.archives ?: emptyList(),
@@ -256,14 +283,15 @@ class ChannelViewModel(
                         )
                     }
                     .onFailure { e ->
-                        _uiState.value = _uiState.value.copy(isLoadingSeason = false, seasonError = e.message)
+                        _uiState.value = _uiState.value.copy(isLoadingSeason = false, seasonError = e.message ?: "加载失败")
                     }
             }
         }
     }
 
     fun backFromSeason() {
-        _uiState.value = _uiState.value.copy(viewMode = ChannelViewMode.SEASONS)
+        detailJob?.cancel()
+        _uiState.value = _uiState.value.copy(viewMode = ChannelViewMode.SEASONS, isLoadingSeason = false, seasonError = null)
     }
 
     fun search(keyword: String) {
@@ -279,13 +307,13 @@ class ChannelViewModel(
             viewMode = ChannelViewMode.SEARCH,
             searchKeyword = kw,
             preSearchMode = pre,
-            isLoading = true,
-            seasonError = null
+            searching = true
         )
-        viewModelScope.launch {
-            val vidResult = repository.searchChannelVideos(mid, kw)
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            val vidResult = repository.searchChannelVideos(mid, kw).also { ensureActive() }
             val seasons = if (_uiState.value.seasons.isEmpty()) {
-                repository.getSpaceSeasons(mid).getOrNull()?.itemsLists?.seasonsList ?: emptyList()
+                repository.getSpaceSeasons(mid).also { ensureActive() }.getOrNull()?.itemsLists?.seasonsList ?: emptyList()
             } else {
                 _uiState.value.seasons
             }
@@ -296,24 +324,24 @@ class ChannelViewModel(
                 _uiState.value = _uiState.value.copy(
                     searchVideos = videos,
                     searchSeasons = matchedSeasons,
-                    seasons = seasons,
-                    isLoading = false
+                    searching = false
                 )
-            }.onFailure { e ->
+            }.onFailure {
                 _uiState.value = _uiState.value.copy(
                     searchVideos = emptyList(),
                     searchSeasons = matchedSeasons,
-                    seasons = seasons,
-                    isLoading = false,
-                    seasonError = e.message
+                    searching = false
                 )
             }
         }
     }
 
     fun clearSearch() {
+        if (_uiState.value.viewMode != ChannelViewMode.SEARCH) return
+        searchJob?.cancel()
         _uiState.value = _uiState.value.copy(
             viewMode = _uiState.value.preSearchMode,
+            searching = false,
             searchKeyword = "",
             searchVideos = emptyList(),
             searchSeasons = emptyList()

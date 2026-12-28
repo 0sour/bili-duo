@@ -5,7 +5,6 @@ import android.util.Log
 import android.view.KeyEvent
 import cn.xfangfang.biliduo.BilibiliApp
 import cn.xfangfang.biliduo.BuildConfig
-import cn.xfangfang.biliduo.data.local.GamepadDevices
 import cn.xfangfang.biliduo.data.local.GamepadStyle
 import cn.xfangfang.biliduo.data.local.GamepadStyleStore
 
@@ -26,7 +25,13 @@ class InputRouter(
     private val forwardedDown = mutableSetOf<Int>()
     private val lastDownAt = mutableMapOf<Int, Long>()
 
+    // A settings click can change mapping before the physical release.
+    private val heldFaceKeys = mutableMapOf<Pair<Int, Int>, Int>()
+
     fun dispatch(rawEvent: KeyEvent): Boolean {
+        if (rawEvent.action == KeyEvent.ACTION_DOWN && rawEvent.repeatCount > 0 &&
+            (rawEvent.keyCode == KeyEvent.KEYCODE_BUTTON_START || rawEvent.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT)
+        ) return true
         val event = normalizeFaceButtons(rawEvent)
         return when (event.action) {
             KeyEvent.ACTION_DOWN -> onDown(event)
@@ -65,6 +70,7 @@ class InputRouter(
             // B closes the modal; the screen may first consume it (e.g. leave an
             // inline editor inside the danmaku settings sheet).
             if (isBack(code)) {
+                if (event.repeatCount != 0) return true
                 session.handleBackKey()
                 return consume(code)
             }
@@ -100,7 +106,7 @@ class InputRouter(
         }
 
         if (isBack(code)) {
-            session.requestBack()
+            session.requestBack(if (code == KeyEvent.KEYCODE_BUTTON_B) BackSource.GAMEPAD else BackSource.SYSTEM)
             return consume(code)
         }
 
@@ -123,7 +129,15 @@ class InputRouter(
     private fun normalizeFaceButtons(event: KeyEvent): KeyEvent {
         // Per-device normalization: Retro swap only for the RP Duo built-in
         // controller; Sony/DualSense and external Xbox stay standard.
-        val mapped = GamepadDevices.normalizeFaceKey(event, styleProvider())
+        val key = event.deviceId to event.keyCode
+        val mapped = when {
+            event.action == KeyEvent.ACTION_UP -> heldFaceKeys.remove(key)
+            event.repeatCount > 0 -> heldFaceKeys[key]
+            else -> null
+        } ?: GamepadStyleStore.map(event, styleProvider())
+        if (event.action == KeyEvent.ACTION_DOWN && KeyEvent.isGamepadButton(event.keyCode)) {
+            heldFaceKeys[key] = mapped
+        }
         if (mapped == event.keyCode) return event
         return KeyEvent(
             event.downTime,

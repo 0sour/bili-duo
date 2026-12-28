@@ -65,8 +65,8 @@ class DuoSessionViewModel : ViewModel() {
     private val _playerActive = MutableStateFlow(false)
     val playerActive: StateFlow<Boolean> = _playerActive.asStateFlow()
 
-    private val _backRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    val backRequests: SharedFlow<Unit> = _backRequests.asSharedFlow()
+    private val _backRequests = MutableSharedFlow<BackSource>(extraBufferCapacity = 2)
+    val backRequests: SharedFlow<BackSource> = _backRequests.asSharedFlow()
 
     private val _focusEpoch = MutableStateFlow(0)
     val focusEpoch: StateFlow<Int> = _focusEpoch.asStateFlow()
@@ -190,12 +190,12 @@ class DuoSessionViewModel : ViewModel() {
     }
 
     /** Ask the bottom NavHost to pop one destination (B in player/browse). */
-    fun requestBack() {
+    fun requestBack(source: BackSource = BackSource.SYSTEM) {
         log("requestBack")
         if (handleImeBack()) return
         if (backInterceptor?.invoke() == true) return
         if (focusBackInterceptor?.invoke() == true) return
-        _backRequests.tryEmit(Unit)
+        _backRequests.tryEmit(source)
     }
 
     /**
@@ -205,13 +205,13 @@ class DuoSessionViewModel : ViewModel() {
      * gamepad B: close the IME, then an open overlay, then a screen interceptor,
      * then pop the NavHost.
      */
-    fun handleBackKey() {
+    fun handleBackKey(source: BackSource = BackSource.SYSTEM) {
         if (overlay.value != null) {
             if (handleImeBack()) return
             if (!handleOverlayBack()) closeOverlay()
             return
         }
-        requestBack()
+        requestBack(source)
     }
 
     /** Re-request focus after the Presentation window is shown again. */

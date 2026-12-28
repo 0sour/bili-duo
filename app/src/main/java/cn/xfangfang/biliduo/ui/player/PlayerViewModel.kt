@@ -1304,6 +1304,9 @@ class PlayerViewModel(
         }
         if (duration > 0) {
             playbackProgressManager.save(aid, cid, progress, duration)
+            _uiState.value.videoInfo?.takeIf { it.aid == aid }?.let {
+                cn.xfangfang.biliduo.data.local.ChannelWatchMarks.save(it.bvid, progress, duration)
+            }
         }
     }
 

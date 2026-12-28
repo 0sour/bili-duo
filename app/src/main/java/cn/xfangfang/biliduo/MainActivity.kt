@@ -1,7 +1,10 @@
 package cn.xfangfang.biliduo
 
 import android.Manifest
-import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import android.widget.Toast
 import android.app.ActivityOptions
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -79,6 +82,8 @@ import cn.xfangfang.biliduo.data.local.PendingReportManager
 import cn.xfangfang.biliduo.data.repository.BilibiliRepository
 import cn.xfangfang.biliduo.duo.BottomUiBridge
 import cn.xfangfang.biliduo.duo.DuoOverlay
+import cn.xfangfang.biliduo.duo.BackSource
+import cn.xfangfang.biliduo.duo.HomeExit
 import cn.xfangfang.biliduo.duo.DuoSessionViewModel
 import cn.xfangfang.biliduo.duo.InputRouter
 import cn.xfangfang.biliduo.duo.SecondScreenController
@@ -241,6 +246,7 @@ class MainActivity : ComponentActivity() {
 
         val mainContent: @Composable () -> Unit = {
             MainScreen(
+                onExit = { finish() },
                 openDownloadsRequest = openDownloadsRequest,
                 dualScreen = true,
                 playerViewModel = playerViewModel,
@@ -262,6 +268,7 @@ class MainActivity : ComponentActivity() {
         }
         val singleContent: @Composable () -> Unit = {
             MainScreen(
+                onExit = { finish() },
                 openDownloadsRequest = openDownloadsRequest,
                 dualScreen = false,
                 singleScreen = true,
@@ -291,7 +298,7 @@ class MainActivity : ComponentActivity() {
                     else -> mainContent()
                 }
             },
-            onBack = { duoSession.handleBackKey() },
+            onBack = { duoSession.handleBackKey(it) },
             onAvailabilityChanged = { secondScreenAvailable = it },
             onDecorViewChanged = { view ->
                 bottomUiBridge.attach(view)
@@ -389,8 +396,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Some handhelds dispatch system Home on the secondary display only.
+    // The Presentation cannot move its owning task on display 0 by itself.
+    private val homeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_CLOSE_SYSTEM_DIALOGS &&
+                intent.getStringExtra("reason") == "homekey" &&
+                !AppSettings.singleScreen && secondScreenAvailable
+            ) moveTaskToBack(true)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
+        ContextCompat.registerReceiver(
+            this, homeReceiver, IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         // onCreate may have bailed out after re-homing to the default display.
         // Single-screen mode keeps the Presentation disabled; the Activity owns
         // the whole UI and video.
@@ -402,6 +424,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        unregisterReceiver(homeReceiver)
         // Bottom-single keeps the UI (and playback) on the Presentation while
         // the top panel is used by another app. Hiding the window or pausing
         // here would defeat the whole mode.
@@ -450,6 +473,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (cn.xfangfang.biliduo.data.local.GamepadProbe.consume(event)) return true
+        if (event.keyCode == KeyEvent.KEYCODE_HOME) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) moveTaskToBack(true)
+            return true
+        }
         // Single-screen mode owns the Activity window and uses Compose back
         // handling; the Presentation bridge does not exist, so don't swallow
         // keys here (system Back must reach the Activity dispatcher).
@@ -460,6 +488,11 @@ class MainActivity : ComponentActivity() {
         ) {
             return true
         }
+        if ((AppSettings.singleScreen || !secondScreenAvailable) &&
+            cn.xfangfang.biliduo.data.local.handleLocalFaceButton(event, { duoSession.handleBackKey(BackSource.GAMEPAD) }) {
+                super.dispatchKeyEvent(it)
+            }
+        ) return true
         return super.dispatchKeyEvent(event)
     }
 
@@ -734,12 +767,12 @@ private fun duoPageHint(route: String?, style: GamepadStyle): String? = when (ro
     Routes.LOGIN -> "${style.confirmLabel} 输入/刷新二维码 · ${style.backLabel} 收键盘"
     Routes.CHANNEL -> "L1/R1 视频/合集 · ${style.confirmLabel} 播放/进入"
     Routes.PLAYER, Routes.PLAYER_CID, Routes.DOWNLOAD_PLAY, Routes.PGC_PLAYER ->
-        "L1/R1 切 tab · L2/R2 按住快退/快进 · ${style.actionLabel} 弹幕 · START 弹幕/字幕"
+        "START 播放/暂停 · SELECT 设置 · ${style.actionLabel} 弹幕 · L1/R1 切栏 · L2/R2 快进退"
     Routes.PGC_INDEX ->
         "L1/R1 索引类型 · ${style.confirmLabel} 筛选/进入 · ${style.backLabel} 返回"
     Routes.PGC_TIMELINE ->
         "方向键浏览 · ${style.confirmLabel} 进入番剧 · ${style.backLabel} 返回"
-    Routes.LIVE_PLAYER -> "方向键/${style.confirmLabel} 切换评论与信息 · ${style.actionLabel} 弹幕 · START 弹幕设置"
+    Routes.LIVE_PLAYER -> "START 播放/暂停 · SELECT 弹幕设置 · ${style.actionLabel} 弹幕 · L1/R1 切栏"
     Routes.DETAIL, Routes.NOTE -> "方向键移动 · ${style.confirmLabel} 播放/进入"
     else -> null
 }
@@ -747,6 +780,7 @@ private fun duoPageHint(route: String?, style: GamepadStyle): String? = when (ro
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(
+    onExit: () -> Unit,
     openDownloadsRequest: StateFlow<Int> = MutableStateFlow(0),
     dualScreen: Boolean = false,
     singleScreen: Boolean = false,
@@ -838,36 +872,43 @@ fun MainScreen(
         }
     }
 
+    val exitGate = remember { HomeExit() }
+    val context = LocalContext.current
+    DisposableEffect(lifecycleOwner, currentDestination?.route, overlay) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) exitGate.reset()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            exitGate.reset()
+        }
+    }
     LaunchedEffect(navController, duoSession) {
-        var lastBackAt = 0L
-        duoSession.backRequests.collect {
-            // Rapid B presses used to interrupt the pop transition and leave
-            // the NavHost on a blank destination. Throttle pops to one per
-            // transition and never pop the start destination.
+        var lastPop: Long? = null
+        var prompt: Toast? = null
+        duoSession.backRequests.collect { source ->
             val now = SystemClock.uptimeMillis()
-            if (now - lastBackAt < 220L) return@collect
-            lastBackAt = now
+            // Ignore keys during a page pop, without throttling the second press at Home.
+            if (lastPop?.let { now - it < 220L } == true) return@collect
             if (navController.previousBackStackEntry != null) {
+                lastPop = now
+                exitGate.reset()
                 navController.popBackStack()
+            } else if (navController.currentDestination?.route == Screen.Home.route) {
+                prompt?.cancel()
+                if (exitGate.shouldExit(source, now, DuoFocusController.interactionEpoch())) {
+                    onExit()
+                } else {
+                    val label = GamepadStyleStore.current().backLabel
+                    prompt = Toast.makeText(context, "再按一次 $label 退出应用", Toast.LENGTH_SHORT)
+                    prompt?.show()
+                }
             }
         }
     }
 
-    // In single-screen mode the Activity owns the window, so system Return no
-    // longer passes through the Presentation's key handler. Route it through
-    // the same overlay -> page -> NavHost chain; at Home it exits the app.
-    if (singleScreen) {
-        val activity = LocalContext.current as? Activity
-        BackHandler {
-            if (overlay != null || DuoImeState.shown ||
-                navController.previousBackStackEntry != null
-            ) {
-                duoSession.handleBackKey()
-            } else {
-                activity?.finish()
-            }
-        }
-    }
+    BackHandler { duoSession.handleBackKey() }
 
     // Keep the rail for every browse page, including Profile's secondary
     // screens; only immersive player/login routes hide it. This avoids the

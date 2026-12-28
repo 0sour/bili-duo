@@ -11,6 +11,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
+import cn.xfangfang.biliduo.ui.theme.DuoTheme
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -80,7 +81,7 @@ import cn.xfangfang.biliduo.BuildConfig
 import cn.xfangfang.biliduo.data.download.DownloadLocation
 import cn.xfangfang.biliduo.data.download.DownloadManager
 import cn.xfangfang.biliduo.data.local.AppSettings
-import cn.xfangfang.biliduo.data.local.GamepadLabels
+import cn.xfangfang.biliduo.data.local.GamepadProbe
 import cn.xfangfang.biliduo.data.local.GamepadStyle
 import cn.xfangfang.biliduo.data.local.GamepadStyleStore
 import cn.xfangfang.biliduo.data.local.SearchHistoryManager
@@ -261,7 +262,7 @@ fun SettingsScreen(
         wifiOnlyDownload,
         autoDowngradeQuality,
         videoPreference,
-        gamepadStyle,
+        gamepadStyle, GamepadStyleStore.swapHints,
         playerUi?.danmakuEnabled,
         playerUi?.danmakuOpacity,
         playerUi?.danmakuSpeed,
@@ -739,7 +740,11 @@ private fun CategoryRail(
             var focused by remember { mutableStateOf(false) }
             val pressSource = remember { MutableInteractionSource() }
             val rowBg by animateColorAsState(
-                targetValue = if (active) DuoPalette.Pink.copy(alpha = 0.12f) else Color.Transparent,
+                targetValue = when {
+                    !active -> Color.Transparent
+                    DuoTheme.colors.isDark -> DuoPalette.Pink.copy(alpha = 0.12f)
+                    else -> DuoTheme.colors.selectionFill
+                },
                 animationSpec = tween(DuoMotion.STATE_MS),
                 label = "settingsCategoryBg",
             )
@@ -1022,28 +1027,29 @@ private fun GamepadSettings(
         focusRequester = firstFocus,
         modifier = settingsTopEdge(backFocus),
     )
-    Text(
-        text = "Xbox / Retro 用于 RP Duo 内置手柄，请与系统设置「手柄风格」保持一致；" +
-            "提示固定按实体印字显示：${GamepadLabels.CONFIRM} 确认 / " +
-            "${GamepadLabels.BACK} 返回 / ${GamepadLabels.ACTION} 刷新 / " +
-            "${GamepadLabels.UNBOUND} 未绑定。\n" +
-            "DS 用于外接索尼 DualSense / DS4：${GamepadLabels.DS_CONFIRM} 确认 / " +
-            "${GamepadLabels.DS_BACK} 返回 / ${GamepadLabels.DS_ACTION} 刷新 / " +
-            "${GamepadLabels.DS_UNBOUND} 未绑定。索尼与外接 Xbox 设备会自动跳过 Retro 键码交换。" +
-            "切换后立即生效，无需重启。",
-        color = DuoPalette.Tertiary,
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
-        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-    )
-    Spacer(Modifier.height(6.dp))
-    SettingsSection("实体按键")
+    SettingsSwitchRow("交换 A/B 按键功能", "对调确认和返回的操作，保留当前提示", GamepadStyleStore.swapActions) {
+        GamepadStyleStore.setSwaps(functions = !GamepadStyleStore.swapActions)
+    }
+    SettingsSwitchRow("交换 A/B 按键提示", gamepadStyle.confirmLabel + " 确认 · " + gamepadStyle.backLabel + " 返回", GamepadStyleStore.swapHints) {
+        GamepadStyleStore.setSwaps(labels = !GamepadStyleStore.swapHints)
+    }
+    val probe by GamepadProbe.result
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { GamepadProbe.result.value = null }
+    }
+    SettingsActionRow(
+        title = if (probe == null) "手柄按键测试" else "按 SELECT 或点此退出测试",
+        subtitle = probe ?: "查看设备、系统键码和对应操作",
+    ) {
+        GamepadProbe.result.value = if (probe == null) "请按手柄按键" else null
+    }
+    SettingsSection("当前按键提示")
     SettingsInfoRow(
-        title = "下 · ${gamepadStyle.confirmLabel}",
+        title = "${gamepadStyle.confirmLabel}",
         value = "确认 / 播放 / 输入",
     )
     SettingsInfoRow(
-        title = "右 · ${gamepadStyle.backLabel}",
+        title = "${gamepadStyle.backLabel}",
         value = "返回 / 关闭 / 收键盘",
     )
     SettingsInfoRow(
@@ -1717,7 +1723,11 @@ private fun SettingsSwitchRow(
     var focused by remember { mutableStateOf(false) }
     val pressSource = remember { MutableInteractionSource() }
     val rowBg by animateColorAsState(
-        targetValue = if (focused) DuoPalette.SurfaceHigh else DuoPalette.Surface,
+        targetValue = when {
+            !focused -> DuoPalette.Surface
+            DuoTheme.colors.isDark -> DuoPalette.SurfaceHigh
+            else -> DuoTheme.colors.selectionFill
+        },
         animationSpec = tween(DuoMotion.STATE_MS),
         label = "settingsSwitchBg",
     )
@@ -1730,6 +1740,9 @@ private fun SettingsSwitchRow(
             .duoPressEffect(pressSource)
             .clip(RoundedCornerShape(8.dp))
             .background(rowBg)
+            .then(if (DuoTheme.colors.isDark) Modifier else Modifier.border(
+                1.dp, DuoTheme.colors.outline, RoundedCornerShape(8.dp)
+            ))
             .onFocusChanged { focused = it.isFocused }
             .duoClickable(enabled = true, interactionSource = pressSource, onClick = onToggle)
             .padding(horizontal = 10.dp),
@@ -1766,7 +1779,11 @@ private fun SettingsValueRow(
     val choiceController = LocalDuoChoiceController.current
     val pressSource = remember { MutableInteractionSource() }
     val rowBg by animateColorAsState(
-        targetValue = if (focused) DuoPalette.SurfaceHigh else DuoPalette.Surface,
+        targetValue = when {
+            !focused -> DuoPalette.Surface
+            DuoTheme.colors.isDark -> DuoPalette.SurfaceHigh
+            else -> DuoTheme.colors.selectionFill
+        },
         animationSpec = tween(DuoMotion.STATE_MS),
         label = "settingsValueBg",
     )
@@ -1785,6 +1802,9 @@ private fun SettingsValueRow(
             .duoPressEffect(pressSource)
             .clip(RoundedCornerShape(8.dp))
             .background(rowBg)
+            .then(if (DuoTheme.colors.isDark) Modifier else Modifier.border(
+                1.dp, DuoTheme.colors.outline, RoundedCornerShape(8.dp)
+            ))
             .onFocusChanged { focused = it.isFocused }
             .duoClickable(enabled = true, interactionSource = pressSource) {
                 if (options != null && onSelect != null && choiceController != null) {
@@ -1828,7 +1848,11 @@ private fun SettingsInfoRow(
 ) {
     var focused by remember { mutableStateOf(false) }
     val rowBg by animateColorAsState(
-        targetValue = if (focused) DuoPalette.SurfaceHigh else DuoPalette.Surface,
+        targetValue = when {
+            !focused -> DuoPalette.Surface
+            DuoTheme.colors.isDark -> DuoPalette.SurfaceHigh
+            else -> DuoTheme.colors.selectionFill
+        },
         animationSpec = tween(DuoMotion.STATE_MS),
         label = "settingsInfoBg",
     )
@@ -1840,6 +1864,9 @@ private fun SettingsInfoRow(
             .duoFocusRing(RoundedCornerShape(8.dp))
             .clip(RoundedCornerShape(8.dp))
             .background(rowBg)
+            .then(if (DuoTheme.colors.isDark) Modifier else Modifier.border(
+                1.dp, DuoTheme.colors.outline, RoundedCornerShape(8.dp)
+            ))
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .padding(horizontal = 10.dp),
@@ -1871,7 +1898,11 @@ private fun SettingsActionRow(
     var focused by remember { mutableStateOf(false) }
     val pressSource = remember { MutableInteractionSource() }
     val rowBg by animateColorAsState(
-        targetValue = if (focused) DuoPalette.SurfaceHigh else DuoPalette.Surface,
+        targetValue = when {
+            !focused -> DuoPalette.Surface
+            DuoTheme.colors.isDark -> DuoPalette.SurfaceHigh
+            else -> DuoTheme.colors.selectionFill
+        },
         animationSpec = tween(DuoMotion.STATE_MS),
         label = "settingsActionBg",
     )
@@ -1884,6 +1915,9 @@ private fun SettingsActionRow(
             .duoPressEffect(pressSource, enabled)
             .clip(RoundedCornerShape(8.dp))
             .background(rowBg)
+            .then(if (DuoTheme.colors.isDark) Modifier else Modifier.border(
+                1.dp, DuoTheme.colors.outline, RoundedCornerShape(8.dp)
+            ))
             .onFocusChanged { focused = it.isFocused }
             .duoClickable(enabled = enabled, interactionSource = pressSource, onClick = onClick)
             .padding(horizontal = 10.dp),

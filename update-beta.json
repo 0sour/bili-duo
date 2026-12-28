@@ -1,21 +1,21 @@
 {
-  "versionCode": 93,
-  "versionName": "0.2.0-rc73",
-  "tag": "v0.2.0-rc73",
+  "versionCode": 101,
+  "versionName": "0.2.0-rc74",
+  "tag": "v0.2.0-rc74",
   "downloads": [
     {
       "name": "cn",
-      "url": "https://bili-duo.sourden.xyz/releases/bili-duo-0.2.0-rc73-release.apk"
+      "url": "https://bili-duo.sourden.xyz/releases/bili-duo-0.2.0-rc74-release.apk"
     },
     {
       "name": "github",
-      "url": "https://github.com/0sour/bili-duo/releases/download/v0.2.0-rc73/bili-duo-0.2.0-rc73-release.apk"
+      "url": "https://github.com/0sour/bili-duo/releases/download/v0.2.0-rc74/bili-duo-0.2.0-rc74-release.apk"
     }
   ],
-  "size": 4809008,
-  "sha256": "ea122524cef96460a5bba139df63815dea732628920eed69f3918fcbc7a3e5a0",
-  "notes": "· 全局焦点/选中统一：页面、标签、弹窗、返回、删除、加载/空错态最终焦点位置确定；侧栏切页焦点留在选中栏位，按右键直达页面主焦点；触摸/点击聚焦并同步显示焦点环\n· 全站动效：按压缩放、选中色/下划线过渡、标签与筛选内容 160ms 淡入 + 8dp 上移；进度条 250ms 插值；首页首次骨架扫光；上屏场景淡入切换；删除行 160ms 高度折叠 + 剩余行平滑滑动；Player/Live 浮层与 DuoChoice/DuoConfirm 非交互退场；尊重系统移除动画\n· 手柄提示固定实体印字（B 确认 / A 返回 / Y 刷新 / X 未绑定）；新增 DS 模式，三档 Xbox / Retro / DS；按设备归一化（Sony/外接 Xbox 跳过 Retro 交换，RP Duo 内置/未知设备才交换）；DS 显示 ✕/○/□/△ 矢量键帽；Sony DualSense/DS4 模拟扳机轴转 L2/R2 并带阈值回滞，不吞 D-pad/摇杆\n· 新二级筛选体系：一级文字标签 + 滑动下划线，二级筛选统一 34dp 胶囊轨道 + 24dp 胶囊滑动选中底；直播分区/子分区、动态类型/UP 主、首页排行、下载、消息、搜索类型/排序、PGC 索引、UP 空间、追番追剧、播放页 START 设置与评论热门/最新全部统一\n· 修复滑动指示器偏移；直播子分区去掉「子分区」文字改为筛选图标轨道；动态刷新改圆形图标；标签/筛选切换不再瞬间换页\n· 373 个单元测试通过；同 release key，可覆盖安装 rc72 并保留数据；Sony 外接手柄逻辑已通过虚拟 DualSense 设备模拟验证（实体手感/Share/Options 待实体硬件确认）",
-  "publishedAt": "2026-12-21T14:04:47Z",
+  "size": 4815932,
+  "sha256": "716e7bc5b2e9d6c2d5d6ab4b7f32c63679893786f210ac2f60e4db805928b486",
+  "notes": "· 手柄设置新增两个独立开关，可分别交换 A/B 的实际功能和界面提示。新增按键测试，显示设备、系统键码及映射结果，按 SELECT 或触摸退出。\n· START 控制视频和直播播放／暂停。SELECT 打开播放设置、直播弹幕菜单或首页推荐的“不感兴趣”菜单。\n· 首页根层按系统返回直接退出，手柄返回键需在 2 秒内连续按两次。Android Home 回桌面。\n· UP 主资料卡向下浏览时收起，回到顶部展开。视频与合集分别记住位置和焦点，翻页失败可原地重试。\n· UP 主视频和合集缩略图显示本版起按账号记录的本地观看进度，达到 95% 标记为已看完。多 P 视频显示最近记录的分 P 进度。\n· 亮色模式改用灰白背景、浅色卡片与细边框，保留品牌粉色图标和标签。\n· 381 个单元测试通过，可覆盖安装 rc73 并保留数据。",
+  "publishedAt": "2026-12-28T14:07:58Z",
   "minSdk": 24,
   "channel": "beta"
 }

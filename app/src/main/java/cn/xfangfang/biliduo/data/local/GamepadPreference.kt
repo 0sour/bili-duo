@@ -1,5 +1,6 @@
 package cn.xfangfang.biliduo.data.local
 
+import androidx.compose.runtime.mutableStateOf
 import android.content.SharedPreferences
 import android.view.KeyEvent
 import cn.xfangfang.biliduo.BilibiliApp
@@ -9,9 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The labels printed on the RP Duo face buttons and their physical layout.
- * They never change with the system "gamepad style" setting, so every UI
- * hint always shows the physical buttons: B confirm, A back, Y refresh,
- * X unbound. The style only decides how incoming keycodes are normalized.
+ * Default hints follow the printed buttons. Explicit overrides are applied independently. The style only decides how incoming keycodes are normalized.
  */
 object GamepadLabels {
     const val CONFIRM = "B"
@@ -60,8 +59,12 @@ enum class GamepadStyle(
     val isSony: Boolean get() = this == DS
 
     /** Labels for hints; Xbox/Retro share the physical RP Duo print. */
-    val confirmLabel: String get() = if (isSony) GamepadLabels.DS_CONFIRM else GamepadLabels.CONFIRM
-    val backLabel: String get() = if (isSony) GamepadLabels.DS_BACK else GamepadLabels.BACK
+    private val normalConfirm: String get() = if (isSony) GamepadLabels.DS_CONFIRM else GamepadLabels.CONFIRM
+    private val normalBack: String get() = if (isSony) GamepadLabels.DS_BACK else GamepadLabels.BACK
+    fun confirmHint(swap: Boolean) = if (swap) normalBack else normalConfirm
+    fun backHint(swap: Boolean) = if (swap) normalConfirm else normalBack
+    val confirmLabel get() = confirmHint(GamepadStyleStore.swapHints)
+    val backLabel get() = backHint(GamepadStyleStore.swapHints)
     val actionLabel: String get() = if (isSony) GamepadLabels.DS_ACTION else GamepadLabels.ACTION
     val unboundLabel: String get() = if (isSony) GamepadLabels.DS_UNBOUND else GamepadLabels.UNBOUND
     val faceLayout: String get() = if (isSony) GamepadLabels.DS_FACE_LAYOUT else GamepadLabels.FACE_LAYOUT
@@ -162,6 +165,27 @@ object GamepadStyleStore {
     private val prefs: SharedPreferences
         get() = BilibiliApp.instance.getSharedPreferences("bili_prefs", android.content.Context.MODE_PRIVATE)
 
+    private val actions = mutableStateOf(false)
+    private val hints = mutableStateOf(false)
+    val swapActions get() = actions.value
+    val swapHints get() = hints.value
+
+    fun setSwaps(functions: Boolean = swapActions, labels: Boolean = swapHints) {
+        prefs.edit().putBoolean("pad_swap_actions", functions).putBoolean("pad_swap_hints", labels).apply()
+        actions.value = functions
+        hints.value = labels
+    }
+
+    fun swapAB(code: Int, enabled: Boolean): Int = when {
+        !enabled -> code
+        code == KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_BUTTON_B
+        code == KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BUTTON_A
+        else -> code
+    }
+
+    fun map(event: KeyEvent, style: GamepadStyle = current()) =
+        swapAB(GamepadDevices.normalizeFaceKey(event, style), swapActions)
+
     fun hasChosen(): Boolean {
         ensureLoaded()
         return cached != null
@@ -173,6 +197,7 @@ object GamepadStyleStore {
     }
 
     fun save(style: GamepadStyle) {
+        ensureLoaded()
         GamepadPreferenceManager(prefs).save(style)
         cached = style
         loaded = true
@@ -181,8 +206,54 @@ object GamepadStyleStore {
 
     private fun ensureLoaded() {
         if (loaded) return
+        actions.value = prefs.getBoolean("pad_swap_actions", false)
+        hints.value = prefs.getBoolean("pad_swap_hints", false)
         cached = GamepadPreferenceManager(prefs).load()
         loaded = true
         _style.value = cached ?: GamepadStyle.XBOX
     }
+}
+
+object GamepadProbe {
+    val result = mutableStateOf<String?>(null)
+
+    fun consume(event: KeyEvent): Boolean {
+        if (result.value == null) return false
+        val raw = event.keyCode
+        if (!KeyEvent.isGamepadButton(raw) && raw !in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER) return false
+        if (raw == KeyEvent.KEYCODE_BUTTON_SELECT) {
+            if (event.action == KeyEvent.ACTION_UP) result.value = null
+        } else if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val style = GamepadStyleStore.current()
+            val action = when (val mapped = GamepadStyleStore.map(event, style)) {
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> style.confirmLabel + " 确认"
+                KeyEvent.KEYCODE_BUTTON_B -> style.backLabel + " 返回"
+                KeyEvent.KEYCODE_BUTTON_X -> style.actionLabel + " 刷新 / 页面动作"
+                KeyEvent.KEYCODE_BUTTON_Y -> style.unboundLabel + " 未绑定"
+                else -> KeyEvent.keyCodeToString(mapped).removePrefix("KEYCODE_")
+            }
+            val name = event.device?.name ?: "未知设备"
+            val label = KeyEvent.keyCodeToString(raw).removePrefix("KEYCODE_")
+            result.value = "$label ($raw) → $action · $name"
+        }
+        return true
+    }
+}
+
+/** Windows without the dual-screen input router still need the same A/B mapping. */
+internal fun handleLocalFaceButton(
+    event: KeyEvent,
+    onBack: () -> Unit,
+    send: (KeyEvent) -> Unit,
+): Boolean {
+    if (event.keyCode != KeyEvent.KEYCODE_BUTTON_A && event.keyCode != KeyEvent.KEYCODE_BUTTON_B) return false
+    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+        if (GamepadStyleStore.map(event) == KeyEvent.KEYCODE_BUTTON_B) {
+            onBack()
+        } else {
+            send(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
+            send(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
+        }
+    }
+    return true
 }

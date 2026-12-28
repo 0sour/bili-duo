@@ -48,7 +48,7 @@ import cn.xfangfang.biliduo.ui.navigation.Screen
 import cn.xfangfang.biliduo.ui.navigation.railItems
 import kotlinx.coroutines.launch
 
-private val RailBg: Color @Composable get() = DuoTheme.colors.surface2
+private val RailBg: Color @Composable get() = DuoTheme.colors.run { if (isDark) surface2 else surface3 }
 private val RailText: Color @Composable get() = DuoTheme.colors.secondary
 private val RailPink: Color @Composable get() = DuoTheme.colors.pinkInk
 
@@ -171,7 +171,11 @@ fun DuoRail(
                 label = "railItemColor",
             )
             val itemBg by animateColorAsState(
-                targetValue = if (selected) DuoTheme.colors.selectionFill else Color.Transparent,
+                targetValue = when {
+                    !selected -> Color.Transparent
+                    DuoTheme.colors.isDark -> DuoTheme.colors.selectionFill
+                    else -> DuoTheme.colors.surface1
+                },
                 animationSpec = tween(DuoMotion.STATE_MS),
                 label = "railItemBg",
             )

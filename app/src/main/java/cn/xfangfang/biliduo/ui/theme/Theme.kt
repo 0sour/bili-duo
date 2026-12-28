@@ -91,20 +91,18 @@ val DarkDuoColors = DuoColors(
 
 val LightDuoColors = DuoColors(
     isDark = false,
-    // A dim "paper" light theme: no pure white on large surfaces. Cards sit at
-    // ~95% luminance, the canvas at ~89%, which keeps hierarchy without the
-    // glare of #FFFFFF in a handheld held close to the eyes.
-    bg = Color(0xFFE2E3E8),
-    surface1 = Color(0xFFF3F4F7),
-    surface2 = Color(0xFFEAEBF0),
-    surface3 = Color(0xFFD8DAE1),
-    surface4 = Color(0xFFCBCDD7),
-    outline = Color(0xFFCFD0D8),
-    outlineStrong = Color(0xFFACAEBA),
-    text = Color(0xFF111115),
-    secondary = Color(0xFF383842),
-    tertiary = Color(0xFF53535E),
-    disabled = Color(0xFF878893),
+    // Neutral surfaces and selection fills, with brand color for icons and labels.
+    bg = Color(0xFFE3E3E3),
+    surface1 = Color(0xFFF3F3F3),
+    surface2 = Color(0xFFDBDBDB),
+    surface3 = Color(0xFFCECECE),
+    surface4 = Color(0xFFBFBFBF),
+    outline = Color(0xFFC2C2C2),
+    outlineStrong = Color(0xFF999999),
+    text = Color(0xFF202020),
+    secondary = Color(0xFF424242),
+    tertiary = Color(0xFF575757),
+    disabled = Color(0xFF838383),
     pink = Color(0xFFFB7299),
     pinkInk = Color(0xFFB02A5B),
     onPink = Color(0xFFFFFFFF),
@@ -112,10 +110,10 @@ val LightDuoColors = DuoColors(
     success = Color(0xFF237A57),
     warning = Color(0xFF8A5A00),
     error = Color(0xFFC0353B),
-    focusRing = Color(0xFF1B1B20),
-    focusHalo = Color(0xFFFFFFFF),
+    focusRing = Color(0xFF1D1D1D),
+    focusHalo = Color(0xFFF8F8F8),
     scrim = Color.Black.copy(alpha = 0.45f),
-    selectionFill = Color.Black.copy(alpha = 0.09f),
+    selectionFill = Color(0xFFD4D4D4),
     stageBg = Color(0xFF000000),
 )
 
@@ -206,6 +204,9 @@ fun BilibiliPureTheme(
         )
     } else {
         lightColorScheme(
+            surfaceTint = Color.Transparent,
+            surfaceVariant = duo.surface2,
+            onSurfaceVariant = duo.secondary,
             primary = duo.pinkInk,
             onPrimary = duo.onPink,
             secondary = duo.pinkInk,

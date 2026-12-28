@@ -534,7 +534,7 @@ private fun TopIdleScreen() {
                     colors = if (dark) {
                         listOf(Color(0xFF120C12), TopBg, Color(0xFF071218))
                     } else {
-                        listOf(Color(0xFFF2ECEF), TopBg, Color(0xFFE7EDF1))
+                        listOf(colors.surface1, TopBg, colors.surface2)
                     }
                 )
             )
@@ -544,7 +544,7 @@ private fun TopIdleScreen() {
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(TopPink.copy(alpha = if (dark) 0.16f else 0.10f), Color.Transparent)
+                        colors = listOf(TopPink.copy(alpha = if (dark) 0.16f else 0f), Color.Transparent)
                     )
                 )
         )
@@ -553,7 +553,7 @@ private fun TopIdleScreen() {
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(TopBlue.copy(alpha = if (dark) 0.10f else 0.06f), Color.Transparent)
+                        colors = listOf(TopBlue.copy(alpha = if (dark) 0.10f else 0f), Color.Transparent)
                     )
                 )
         )
@@ -669,7 +669,7 @@ private fun DeviceSketch() {
                 .size(180.dp)
                 .background(
                     Brush.radialGradient(
-                        listOf(TopPink.copy(alpha = 0.14f), Color.Transparent)
+                        listOf(TopPink.copy(alpha = if (DuoTheme.colors.isDark) 0.14f else 0f), Color.Transparent)
                     )
                 )
                 .align(Alignment.Center)
@@ -798,14 +798,14 @@ private fun TopBackdrop(
         Box(
             Modifier.fillMaxSize().background(
                 Brush.radialGradient(
-                    listOf(accent.copy(alpha = if (dark) 0.15f else 0.10f), Color.Transparent)
+                    listOf(accent.copy(alpha = if (dark) 0.15f else 0f), Color.Transparent)
                 )
             )
         )
         Box(
             Modifier.fillMaxSize().background(
                 Brush.radialGradient(
-                    listOf(TopBlue.copy(alpha = if (dark) 0.08f else 0.05f), Color.Transparent)
+                    listOf(TopBlue.copy(alpha = if (dark) 0.08f else 0f), Color.Transparent)
                 )
             )
         )

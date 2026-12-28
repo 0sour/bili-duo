@@ -1,6 +1,8 @@
 package cn.xfangfang.biliduo.ui.channel
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import cn.xfangfang.biliduo.ui.duo.rememberDuoReduceMotion
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 
@@ -195,7 +197,15 @@ fun ChannelScreen(
 
     // Initial load focuses the first video. L1/R1 tab switches move into the
     // list of the selected tab; direct chip activation keeps the chip ring.
-    var lastFocusedChannelKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var videoKey by rememberSaveable(mid) { mutableStateOf<String?>(null) }
+    var seasonKey by rememberSaveable(mid) { mutableStateOf<String?>(null) }
+    var detailKey by rememberSaveable(mid) { mutableStateOf<String?>(null) }
+    val lastFocusedChannelKey = when (uiState.viewMode) {
+        ChannelViewMode.VIDEOS -> videoKey
+        ChannelViewMode.SEASONS -> seasonKey
+        ChannelViewMode.SEASON_DETAIL -> detailKey
+        else -> null
+    }
     var initialVideoFocusDone by remember { mutableStateOf(lastFocusedChannelKey != null) }
     LaunchedEffect(
         uiState.viewMode,
@@ -221,7 +231,7 @@ fun ChannelScreen(
             } else {
                 DuoFocusController.interactionEpoch()
             }
-            requestDuoFocusWhenReady(target, epoch)
+            if (lastFocusedChannelKey == null) requestDuoFocusWhenReady(target, epoch)
             focusContentOnModeShortcut = false
             modeShortcutEpoch = -1L
             return@LaunchedEffect
@@ -355,7 +365,13 @@ fun ChannelScreen(
             }
         }
 
-        val listState = rememberLazyListState()
+        val videosState = androidx.compose.runtime.key(mid) { rememberLazyListState() }
+        val seasonsState = androidx.compose.runtime.key(mid) { rememberLazyListState() }
+        val listState = when (uiState.viewMode) {
+            ChannelViewMode.VIDEOS -> videosState
+            ChannelViewMode.SEASONS -> seasonsState
+            else -> androidx.compose.runtime.key(uiState.viewMode, uiState.searchKeyword) { rememberLazyListState() }
+        }
         Box(modifier = Modifier.fillMaxSize().weight(1f)) {
             ChannelBody(
                 uiState = uiState,
@@ -381,7 +397,10 @@ fun ChannelScreen(
                     profileFocused = focused
                     if (focused) onTopPerson(channelPerson())
                 },
-                onSeasonClick = { seasonId, firstBvid -> viewModel.openSeason(seasonId, firstBvid) },
+                onSeasonClick = { seasonId, firstBvid ->
+                    detailKey = null
+                    viewModel.openSeason(seasonId, firstBvid)
+                },
                 onSwitchMode = { mode ->
                     initialVideoFocusDone = true
                     focusContentOnModeShortcut = false
@@ -400,7 +419,14 @@ fun ChannelScreen(
                 modeFocusRequesters = modeFocusers,
                 listState = listState,
                 savedFocusKey = lastFocusedChannelKey,
-                onFocusKey = { lastFocusedChannelKey = it },
+                onFocusKey = {
+                    when {
+                        it.startsWith("video:") -> videoKey = it
+                        it.startsWith("detail:") -> detailKey = it
+                        else -> seasonKey = it
+                    }
+                },
+                onRetrySeason = viewModel::retrySeason,
                 modifier = Modifier.fillMaxSize()
             )
             ScrollToTopFab(listState = listState)
@@ -429,6 +455,7 @@ internal fun ChannelBody(
     uiState: ChannelUiState,
     onVideoClick: (bvid: String) -> Unit,
     onRetry: () -> Unit = {},
+    onRetrySeason: () -> Unit = {},
     onVideoFocused: (UserVideoItem) -> Unit = {},
     onProfileFocused: (Boolean) -> Unit = {},
     onSeasonClick: (seasonId: Long, firstBvid: String?) -> Unit,
@@ -444,10 +471,9 @@ internal fun ChannelBody(
     onFocusKey: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val focusScope = rememberCoroutineScope()
     val itemFocuses = remember { mutableMapOf<String, FocusRequester>() }
     fun channelItemFocus(key: String): FocusRequester = itemFocuses.getOrPut(key) { FocusRequester() }
-    var restoredSavedFocus by remember { mutableStateOf(savedFocusKey == null) }
+    var restoredSavedFocus by remember(listState) { mutableStateOf(savedFocusKey == null) }
     LaunchedEffect(
         uiState.viewMode,
         uiState.isLoading,
@@ -455,9 +481,23 @@ internal fun ChannelBody(
         uiState.videos.size,
         uiState.seasons.size,
         savedFocusKey,
+        uiState.seasonVideos.size,
     ) {
         val key = savedFocusKey ?: return@LaunchedEffect
         if (restoredSavedFocus || DuoPageFocusGate.railLocked) return@LaunchedEffect
+        if (uiState.viewMode == ChannelViewMode.SEASON_DETAIL && key.startsWith("detail:")) {
+            val index = uiState.seasonVideos.indexOfFirst { "detail:" + it.bvid == key }
+            if (index < 0) return@LaunchedEffect
+            restoredSavedFocus = true
+            val epoch = DuoFocusController.interactionEpoch()
+            withFrameNanos { }
+            if (epoch != DuoFocusController.interactionEpoch()) return@LaunchedEffect
+            if (listState.layoutInfo.visibleItemsInfo.none { it.key == key.removePrefix("detail:") }) {
+                listState.scrollToItem(index + 1)
+            }
+            requestDuoFocusWhenReady(channelItemFocus(key), epoch, maxFrames = 6)
+            return@LaunchedEffect
+        }
         val isVideo = key.startsWith("video:") &&
             uiState.viewMode == ChannelViewMode.VIDEOS &&
             !uiState.isLoading && uiState.videos.isNotEmpty()
@@ -473,17 +513,22 @@ internal fun ChannelBody(
             }
         }
         restoredSavedFocus = true
-        if (index > 0) {
-            val target = channelItemFocus(key)
-            focusScope.launch {
-                runCatching { listState.scrollToItem(2 + index) }
-                requestDuoFocusWhenReady(
-                    target,
-                    DuoFocusController.interactionEpoch(),
-                    allowRailLocked = true,
-                    maxFrames = 4,
-                )
+        val lastIndex = if (isVideo) uiState.videos.lastIndex else uiState.seasons.lastIndex
+        val restoreIndex = if (index >= 0) index else (listState.firstVisibleItemIndex - 1).coerceIn(0, lastIndex)
+        if (restoreIndex > 0) {
+            val restoreKey = when {
+                index >= 0 -> key
+                isVideo -> "video:" + uiState.videos[restoreIndex].bvid
+                else -> uiState.seasons[restoreIndex].let { "season:" + (it.meta?.seasonId ?: it.hashCode()) }
             }
+            val epoch = DuoFocusController.interactionEpoch()
+            androidx.compose.runtime.withFrameNanos { }
+            if (epoch != DuoFocusController.interactionEpoch()) return@LaunchedEffect
+            val row = restoreIndex + 1 // section title precedes the rows
+            if (listState.layoutInfo.visibleItemsInfo.none { it.index == row }) {
+                listState.scrollToItem(row)
+            }
+            requestDuoFocusWhenReady(channelItemFocus(restoreKey), epoch, maxFrames = 6)
         } else {
             val fallback = if (isVideo) firstVideoFocus else firstSeasonFocus
             if (fallback != null) {
@@ -495,7 +540,7 @@ internal fun ChannelBody(
             }
         }
     }
-    val nearBottom by remember {
+    val nearBottom by remember(listState) {
         derivedStateOf {
             val layoutInfo = listState.layoutInfo
             val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
@@ -504,7 +549,8 @@ internal fun ChannelBody(
         }
     }
 
-    LaunchedEffect(nearBottom, uiState.hasMore, uiState.loadingMore, uiState.viewMode) {
+    LaunchedEffect(nearBottom, uiState.pageFailed, uiState.isLoading, uiState.hasMore, uiState.loadingMore, uiState.viewMode) {
+        if (uiState.pageFailed || uiState.isLoading || uiState.videos.isEmpty()) return@LaunchedEffect
         if (uiState.viewMode == ChannelViewMode.VIDEOS && nearBottom && uiState.hasMore && !uiState.loadingMore) {
             delay(500)
             if (uiState.hasMore && !uiState.loadingMore) {
@@ -518,9 +564,13 @@ internal fun ChannelBody(
 
     Column(modifier = modifier.fillMaxSize()) {
         if (uiState.spaceAccInfo?.name?.isNotBlank() == true) {
+            val compact by remember(listState) {
+                derivedStateOf { listState.firstVisibleItemIndex > 0 }
+            }
             UpProfileCard(
+                compact = compact,
                 mid = uiState.mid,
-                spaceAccInfo = uiState.spaceAccInfo!!,
+                spaceAccInfo = uiState.spaceAccInfo,
                 userCard = uiState.userCard,
                 isLoggedIn = uiState.isLoggedIn,
                 isFollowed = uiState.isFollowed,
@@ -533,14 +583,8 @@ internal fun ChannelBody(
             )
         }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize().weight(1f),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        item(key = "mode_tabs") {
-            if (uiState.viewMode == ChannelViewMode.VIDEOS || uiState.viewMode == ChannelViewMode.SEASONS) {
+        if (uiState.viewMode == ChannelViewMode.VIDEOS || uiState.viewMode == ChannelViewMode.SEASONS) {
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                 ChannelModeTabs(
                     videosSelected = !seasonsSelected,
                     videoCount = uiState.userCard?.archive_count?.takeIf { it > 0 }
@@ -553,6 +597,12 @@ internal fun ChannelBody(
             }
         }
 
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().weight(1f),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         when (uiState.viewMode) {
             ChannelViewMode.VIDEOS -> {
                 when {
@@ -638,7 +688,7 @@ internal fun ChannelBody(
                                         onClick = onLoadMore,
                                         modifier = Modifier.duoFocusRing(RoundedCornerShape(6.dp)),
                                     ) {
-                                        Text("加载更多", color = DuoPalette.Secondary, fontSize = 11.sp)
+                                        Text(if (uiState.pageFailed) "加载失败 · 重试" else "加载更多", color = DuoPalette.Secondary, fontSize = 11.sp)
                                     }
                                     else -> Text(
                                         text = "已全部加载",
@@ -661,11 +711,12 @@ internal fun ChannelBody(
                     }
                 } else if (uiState.seasonError != null) {
                     item(key = "serror") {
-                        Text(
-                            text = "合集加载失败：${uiState.seasonError}",
-                            color = DuoPalette.Tertiary,
-                            fontSize = 11.sp,
-                        )
+                        TextButton(
+                            onClick = onRetrySeason,
+                            modifier = Modifier.duoFocusRing(RoundedCornerShape(6.dp)),
+                        ) {
+                            Text("合集加载失败 · 重试", color = DuoPalette.Pink)
+                        }
                     }
                 } else if (uiState.seasons.isEmpty()) {
                     item(key = "sempty") {
@@ -708,11 +759,12 @@ internal fun ChannelBody(
                     }
                 } else if (uiState.seasonError != null) {
                     item(key = "sderror") {
-                        Text(
-                            text = "加载失败：${uiState.seasonError}",
-                            color = DuoPalette.Tertiary,
-                            fontSize = 11.sp,
-                        )
+                        TextButton(
+                            onClick = onRetrySeason,
+                            modifier = Modifier.duoFocusRing(RoundedCornerShape(6.dp)),
+                        ) {
+                            Text("合集加载失败 · 重试", color = DuoPalette.Pink)
+                        }
                     }
                 } else if (uiState.seasonVideos.isEmpty()) {
                     item(key = "sdempty") {
@@ -731,13 +783,22 @@ internal fun ChannelBody(
                         )
                     }
                     items(uiState.seasonVideos, key = { it.bvid }) { item ->
-                        SeasonVideoRow(item = item, onClick = { onVideoClick(item.bvid) })
+                        val key = "detail:" + item.bvid
+                        SeasonVideoRow(
+                            item = item,
+                            focusRequester = channelItemFocus(key),
+                            onFocus = { onFocusKey(key) },
+                            onClick = {
+                                onFocusKey(key)
+                                onVideoClick(item.bvid)
+                            },
+                        )
                     }
                 }
             }
 
             ChannelViewMode.SEARCH -> {
-                if (uiState.isLoading) {
+                if (uiState.searching) {
                     item(key = "schloading") {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(24.dp), color = DuoPalette.Pink, strokeWidth = 2.dp)
@@ -911,6 +972,7 @@ private fun ChannelModeTab(
 
 @Composable
 internal fun UpProfileCard(
+    compact: Boolean = false,
     mid: Long,
     spaceAccInfo: SpaceAccInfo,
     userCard: UserCardData?,
@@ -933,12 +995,13 @@ internal fun UpProfileCard(
             .background(DuoPalette.Surface)
             .onFocusChanged { onFocusChanged(it.hasFocus) }
             .focusable()
-            .padding(14.dp),
+            .animateContentSize(tween(if (rememberDuoReduceMotion()) 0 else DuoMotion.COLLAPSE_MS))
+            .padding(horizontal = 14.dp, vertical = if (compact) 4.dp else 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(64.dp)
+                    .size(if (compact) 28.dp else 64.dp)
                     .clip(CircleShape)
                     .background(DuoPalette.SurfaceHigh)
                     .border(1.5.dp, DuoPalette.Pink.copy(alpha = 0.55f), CircleShape),
@@ -995,21 +1058,23 @@ internal fun UpProfileCard(
                         )
                     }
                 }
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = "UID $mid",
-                    color = DuoPalette.Tertiary,
-                    fontSize = 9.sp,
-                )
-                Spacer(Modifier.height(5.dp))
-                Text(
-                    text = spaceAccInfo.sign.ifBlank { "这个 UP 主还没有填写签名。" },
-                    color = DuoPalette.Secondary,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (!compact) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "UID $mid",
+                        color = DuoPalette.Tertiary,
+                        fontSize = 9.sp,
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = spaceAccInfo.sign.ifBlank { "这个 UP 主还没有填写签名。" },
+                        color = DuoPalette.Secondary,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (isLoggedIn) {
                 Spacer(Modifier.width(10.dp))
@@ -1022,6 +1087,7 @@ internal fun UpProfileCard(
                 )
             }
         }
+        if (compact) return@Column
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             ProfileStat(value = formatCount(fans.toLong()), label = "粉丝")
@@ -1116,8 +1182,16 @@ internal fun SeasonCard(
 }
 
 @Composable
-internal fun SeasonVideoRow(item: SeasonArchiveItem, onClick: () -> Unit) {
+internal fun SeasonVideoRow(
+    item: SeasonArchiveItem,
+    focusRequester: FocusRequester,
+    onFocus: () -> Unit,
+    onClick: () -> Unit,
+) {
     ChannelVideoRow(
+        focusRequester = focusRequester,
+        onFocus = onFocus,
+        bvid = item.bvid,
         coverUrl = item.pic,
         title = item.title,
         playCount = item.stat?.view ?: 0,

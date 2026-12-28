@@ -49,7 +49,7 @@ class SecondScreenPresentation(
     private val activity: ComponentActivity,
     display: Display,
     private val content: @Composable () -> Unit,
-    private val onBack: () -> Unit,
+    private val onBack: (BackSource) -> Unit,
 ) : Presentation(activity, display),
     LifecycleOwner,
     ViewModelStoreOwner,
@@ -108,6 +108,17 @@ class SecondScreenPresentation(
      * platform back invocation through the same bottom-UI back pipeline as B.
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (cn.xfangfang.biliduo.data.local.GamepadProbe.consume(event)) return true
+        if (event.keyCode == KeyEvent.KEYCODE_HOME) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (activityBackDispatcher) activity.finish() else activity.moveTaskToBack(true)
+            }
+            return true
+        }
+        // Direct hardware delivery to the bottom display bypasses the Activity.
+        if (cn.xfangfang.biliduo.data.local.handleLocalFaceButton(event, { onBack(BackSource.GAMEPAD) }) {
+                super.dispatchKeyEvent(it)
+            }) return true
         if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) dispatchBack()
             return true
@@ -127,7 +138,7 @@ class SecondScreenPresentation(
         if (activityBackDispatcher) {
             activity.onBackPressedDispatcher.onBackPressed()
         } else {
-            onBack()
+            onBack(BackSource.SYSTEM)
         }
     }
 

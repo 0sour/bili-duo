@@ -45,6 +45,7 @@ internal fun ChannelVideoCard(
     focusRequester: FocusRequester? = null,
 ) {
     ChannelVideoRow(
+        bvid = video.bvid,
         coverUrl = video.pic,
         title = video.title,
         playCount = video.playCount,
@@ -58,6 +59,7 @@ internal fun ChannelVideoCard(
 
 @Composable
 internal fun ChannelVideoRow(
+    bvid: String,
     coverUrl: String,
     title: String,
     playCount: Long,
@@ -94,9 +96,15 @@ internal fun ChannelVideoRow(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().height(63.dp),
             )
-            if (durationText.isNotBlank()) {
+            val fraction = cn.xfangfang.biliduo.data.local.ChannelWatchMarks.read(bvid)
+            if (fraction > 0f) {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x88000000))) {
+                    Box(Modifier.fillMaxWidth(fraction).height(3.dp).background(DuoPalette.Pink))
+                }
+            }
+            if (durationText.isNotBlank() || fraction == 1f) {
                 Text(
-                    text = durationText,
+                    text = if (fraction == 1f) "已看完" else durationText,
                     color = Color.White,
                     fontSize = 9.sp,
                     modifier = Modifier

@@ -934,7 +934,11 @@ fun LiveConsoleScreen(
                         vm.toggleLiveDanmaku()
                         true
                     }
-                    android.view.KeyEvent.KEYCODE_BUTTON_START,
+                    android.view.KeyEvent.KEYCODE_BUTTON_START -> {
+                        if (event.nativeKeyEvent.repeatCount == 0) controller.togglePlay()
+                        true
+                    }
+                    android.view.KeyEvent.KEYCODE_BUTTON_SELECT,
                     android.view.KeyEvent.KEYCODE_MENU -> {
                         qualityOpener = null
                         danmakuSettingsOpener = if (singleScreen) null else danmakuSettingsFocus
@@ -1356,7 +1360,7 @@ private fun LiveLeftPane(
 
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "Y 或弹幕 chip 开关 · START 菜单",
+            text = "Y 或弹幕 chip 开关 · SELECT 菜单 · START 播放/暂停",
             color = LiveTextTertiary,
             fontSize = 8.sp,
         )

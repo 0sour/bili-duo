@@ -2818,7 +2818,11 @@ fun PlayerConsoleScreen(
                             vm.toggleDanmaku()
                             true
                         }
-                        android.view.KeyEvent.KEYCODE_BUTTON_START,
+                        android.view.KeyEvent.KEYCODE_BUTTON_START -> {
+                            if (event.nativeKeyEvent.repeatCount == 0) controller.togglePlay()
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_BUTTON_SELECT,
                         android.view.KeyEvent.KEYCODE_MENU -> {
                             pendingOverlayFocus = if (singleScreen) null else settingsFocus
                             session.openOverlay(DuoOverlay.SETTINGS)

@@ -10,29 +10,25 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.2.0--rc73-FB7299">
+  <img alt="version" src="https://img.shields.io/badge/version-0.2.0--rc74-FB7299">
   <img alt="status" src="https://img.shields.io/badge/status-test%20build-orange">
   <img alt="Android" src="https://img.shields.io/badge/Android-24%2B-3DDC84?logo=android&logoColor=white">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-1.9.23-7F52FF?logo=kotlin&logoColor=white">
   <img alt="Compose" src="https://img.shields.io/badge/Jetpack%20Compose-2024.04-4285F4?logo=jetpackcompose&logoColor=white">
   <img alt="Media3" src="https://img.shields.io/badge/Media3-1.4.1-FF6D00">
-  <img alt="tests" src="https://img.shields.io/badge/tests-373%20passing-brightgreen">
+  <img alt="tests" src="https://img.shields.io/badge/tests-381%20passing-brightgreen">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
 </p>
 
 上屏只负责视频画面，下屏用一块 `Presentation` 承载完整 UI；手柄和触摸共用同一棵
 Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，也没有上屏 OSD。
 
-> 当前版本：**0.2.0-rc73**（versionCode 93，第十五版测试版）
-> 下载：https://github.com/0sour/bili-duo/releases/tag/v0.2.0-rc73
+> 当前版本：**0.2.0-rc74**（versionCode 101，第十六版测试版）
+> 下载：https://github.com/0sour/bili-duo/releases/tag/v0.2.0-rc74
 > 国内下载站：https://bili-duo.sourden.xyz/
-> 状态：功能完整的 **测试版**，373 个单元测试通过。rc73 是一次全局交互升级：
-> 统一全站焦点/选中规则与动画（页面、标签、筛选、弹窗、返回、删除、加载/空错态）；
-> 新增三档手柄风格 Xbox / Retro / DS，提示固定为实体印字 B 确认 / A 返回 /
-> Y 刷新 / X 未绑定，Sony 外接手柄按设备跳过 Retro 交换并把模拟扳机轴转换为
-> L2/R2；全站标签与二级筛选重做为「一级下划线标签 + 二级胶囊轨道」，覆盖直播
-> 分区/子分区、动态 UP 主、首页排行、下载、消息、搜索、PGC 索引、UP 空间、
-> 追番追剧和播放页设置；新增删除行高度折叠、列表位移、浮层退场、进度条插值等动效。
+> 状态：**测试版**，381 个单元测试通过。可分别交换 A/B 功能和提示，在设置中试按手柄。
+> SELECT 打开菜单，START 控制视频和直播播放。UP 主资料卡随滚动收起，视频和合集分别记住浏览位置。
+> 亮色模式采用灰白背景、浅色卡片和粉色图标。
 > rc72 的高刷弹幕时钟修复、海外 DASH/直播容灾与长回复展开，以及 rc67 的私信只读、
 > 播放器截图、PGC 大会员引导、rc65 单屏模式、rc64 消息中心/新番时间表、rc63 DFM
 > 弹幕引擎和 rc50–rc66 的既有功能继续保留。
@@ -74,7 +70,7 @@ Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，
 - **键位**：Xbox/Retro 下屏幕提示始终按实体按键印字显示：**B 确认 / A 逐级返回 /
   Y 刷新·弹幕·点赞 / X 未绑定**，不随 Xbox/Retro 手柄风格变化；DS 模式显示索尼
   **✕ 确认 / ○ 返回 / □ 刷新 / △ 未绑定**。全局底栏统一显示键帽样式提示。D-pad
-  移动焦点，START 弹幕/字幕设置，L1/R1 切换右栏 tab。进度条可聚焦，左右键 ±10s。
+  移动焦点，SELECT 弹幕/字幕设置，L1/R1 切换右栏 tab。进度条可聚焦，左右键 ±10s。
 - **手柄风格**：设置 → 手柄可选 **Xbox / Retro / DS**。Xbox / Retro 用于 RP Duo
   内置手柄（仅匹配系统键码映射；Retro 固件输出的 A/B、X/Y 在 `InputRouter` 归一化）；
   DS 用于外接索尼 DualSense / DS4。按键归一是**按设备**的：索尼（vendor 0x054C）
@@ -91,7 +87,7 @@ Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，
 ### 内容
 
 - **首页**：直播 / 推荐 / 热门 / 排行 / 番剧 / 影视六个 tab；推荐、热门、排行、
-  PGC 列表，热门支持分页。推荐卡片按 START 可标记**不感兴趣**（内容不感兴趣 /
+  PGC 列表，热门支持分页。推荐卡片按 SELECT 可标记**不感兴趣**（内容不感兴趣 /
   不想看此 UP 主），成功后立即从当前列表移除。
 - **搜索**：搜索建议（250ms 防抖）、历史记录、热门搜索、五种排序、分页与重试；
   支持视频 / 用户 / 专栏 / 直播 / 番剧 / 影视**六种**结果（chip 或 L1/R1 切换，
@@ -186,7 +182,7 @@ Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，
   HLS 播放、动态空态/登录态、单屏回退提示、签名包安装与冷启动。
 - **Retroid Pocket Duo 真机**：
   - 双屏冷启动、上屏视频、下屏触摸与系统 IME、后台恢复。
-  - 视频：初始聚焦播放键、B 暂停、进度 ±10s/seek、Y 弹幕、START 弹幕/字幕设置、
+  - 视频：初始聚焦播放键、B 暂停、进度 ±10s/seek、Y 弹幕、SELECT 弹幕/字幕设置、
     A 从右栏回播放键、再 A 退出。
   - 直播：初始聚焦、LB/RB 切 tab、输入框 A 收键盘、A 层级退出、触摸直点。
   - 首页 L1/R1 切 tab、直播 L2/R2 切分区、动态 L1/R1 切筛选、L2/R2 切 UP 主。
@@ -386,6 +382,10 @@ Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，
     与双屏不显示。播放器增加音频焦点、DASH 备份 CDN 轮换、下载 Range/最终
     大小校验与多段 durl 明确失败、直播重连指数退避 + host 轮换。356 单测
     通过；rc70 release 可覆盖安装 rc67（同 release key）。
+  - rc74 第十六版测试版：支持单独交换 A/B 功能和提示，增加手柄按键测试。
+    SELECT 接管原 START 菜单，START 控制视频、直播播放与暂停。首页手柄连续返回两次退出。
+    UP 主资料卡滚动收起，列表记忆位置，翻页失败原地重试，缩略图显示本版起记录的本地观看进度。
+    亮色模式以灰白层次区分侧栏、卡片和焦点，保留品牌粉色。381 单测通过。
   - rc73 第十五版测试版（交互/动效/手柄大改）：统一全站焦点与选中规则（显式主焦点、
     标签/筛选/弹窗/返回/删除/加载空错态最终落点、触摸聚焦、同步焦点恢复）；全站动效
     （按压/选中过渡、标签内容 160ms 淡入 + 8dp、滑动下划线/胶囊、删除行 160ms 折叠、
@@ -442,7 +442,7 @@ Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，
 
 ### 浏览页（`BROWSE`）
 
-以下均为**实体丝印**；Xbox/Retro 固件差异由设置里的「手柄风格」归一化。
+以下为默认**实体丝印**，可在设置 → 手柄中分别交换 A/B 功能和提示；Xbox/Retro 固件差异由设置里的「手柄风格」归一化。
 
 | 输入 | 行为 |
 | --- | --- |
@@ -453,7 +453,8 @@ Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，
 | X | 不绑定 |
 | L1 / R1 | 切一级 tab（首页、动态、UP 主空间）；搜索页切视频/用户 |
 | L2 / R2 | 切二级筛选（直播分区、动态 UP 主、搜索排序） |
-| START | 页面菜单（如有） |
+| SELECT | 页面菜单（首页推荐为“不感兴趣”），退出手柄测试 |
+| 首页根层返回 | 手柄返回键在 2 秒内连按两次退出，Android 返回直接退出，Home 回桌面 |
 
 ### 视频 / 直播控制台（`PLAYER`）
 
@@ -464,7 +465,8 @@ Compose 焦点树，没有「现在在控上屏还是下屏」的模式切换，
 | A | 关 overlay → 右栏回播放键 → 左栏根退出 |
 | Y | 弹幕开/关（直播不绑定） |
 | X | 不绑定 |
-| START / MENU | 打开弹幕/字幕播放设置（清晰度用 chips） |
+| START | 视频 / 直播播放或暂停 |
+| SELECT / MENU | 打开弹幕/字幕播放设置（清晰度用 chips） |
 | LB / RB | 切换右栏 tab（评论/推荐/简介/分P；直播评论/信息） |
 | 触摸 | 一次点击直接操作 |
 
